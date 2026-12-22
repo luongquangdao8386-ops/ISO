@@ -188,7 +188,8 @@ function mrRecords_(from, to, today) {
   var grain = months > 12 ? 'QUARTER' : 'MONTH';
   var endKey = periodOf_(grain, end).key;
   var n = grain === 'MONTH' ? months : Math.floor(mi(end) / 3) - Math.floor(mi(from) / 3) + 1;
-  var rr = reportRecords_(mrSysCtx_(), { dept: '', grain: grain, end: endKey, n: Math.max(1, Math.min(grain === 'MONTH' ? 12 : 8, n)) }, today);
+  // Kỳ dài nhất hai năm (MR_MAX_DAYS_), bắt đầu giữa quý thì chạm 9 quý (d4.13)
+  var rr = reportRecords_(mrSysCtx_(), { dept: '', grain: grain, end: endKey, n: Math.max(1, Math.min(grain === 'MONTH' ? 12 : 9, n)) }, today);
   var t = rr.data.totals;
   return { tracked: t.items, ok: t.ok, late: t.late, rate: t.rate, items_late: t.items_late, events: t.events, grain: grain,
     cols: rr.data.cols.map(function (c) { return c.key; }),
@@ -325,12 +326,13 @@ function mrDecisionsIn_(errs, raw, cur) {
     if (!tv && !tz) errs.push(fieldError_(f('text'), 'REQUIRED_ONE_LANGUAGE'));
     if (tv.length > 1000 || tz.length > 1000) errs.push(fieldError_(f('text'), 'TOO_LONG'));
     var ou = trimStr_(d.owner_user_id);
-    if (ou && (!users[ou] || !users[ou].active)) errs.push(fieldError_(f('owner_user_id'), 'NOT_FOUND'));
+    var o = old[d.id];
+    // Người phụ trách đã ghi từ trước mà sau đó bị khóa: giữ được, kẻo không thêm, sửa được quyết định nào khác (d4.13)
+    if (ou && (!users[ou] || (!users[ou].active && !(o && o.owner_user_id === ou)))) errs.push(fieldError_(f('owner_user_id'), 'NOT_FOUND'));
     var on = trimStr_(d.owner_name);
     if (on.length > 120) errs.push(fieldError_(f('owner_name'), 'TOO_LONG'));
     var due = trimStr_(d.due);
     if (due && !isDateStr_(due)) errs.push(fieldError_(f('due'), 'INVALID_DATE'));
-    var o = old[d.id];
     out.push({ id: d.id, kind: kind, text_vi: tv, text_zh: tz, owner_user_id: ou, owner_name: ou ? '' : on, due: due,
       state: o ? o.state || 'OPEN' : 'OPEN', done_date: o ? o.done_date || '' : '', note: o ? o.note || '' : '', by: o ? o.by || '' : '', at: o ? o.at || '' : '' });
   });

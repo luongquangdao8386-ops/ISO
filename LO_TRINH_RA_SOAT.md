@@ -15,8 +15,8 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Xong | Bản 1.0.0-d4.10: 13 test máy chủ, 9 test giao diện mới (audit2) |
 | 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Xong | Bản 1.0.0-d4.11: 2 test máy chủ, 8 test giao diện mới (audit3) |
 | 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Xong | Bản 1.0.0-d4.12: 1 test máy chủ, 11 test giao diện mới (audit4) |
-| 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Đang làm | |
-| 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Chưa | |
+| 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Xong | Bản 1.0.0-d4.13: 9 test máy chủ, 7 test giao diện mới (audit5) |
+| 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Đang làm | |
 | 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Chưa | |
 
 ## Tệp của từng phiên
@@ -92,6 +92,24 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 
 Tệp mới `js/keep.js` giữ chữ gõ dở của hộp thoại trong bộ nhớ trang (30 phút, theo người dùng, không giữ hộp có ô PIN).
 Biết mà chưa sửa: biểu đã đặt Không áp dụng, sửa thông tin biểu thì hạn thu hồi bản in tính lại từ ngày sửa (cần thêm cột ngày đặt ✕); bấm quay lại khi khung quét tem đang mở thì khung còn nằm trên màn mới (như M&E).
+
+### Phiên 5 (d4.13) — test `tests/server/audit5.test.mjs` (I…), `tests/ui/audit5.test.mjs` (D…)
+| Lỗi | Test |
+| --- | --- |
+| Đoàn đánh giá có người vừa bị khóa hoặc bỏ cờ: không sửa được gì của đợt, hoặc lưu xong người đó rơi khỏi đoàn | I1, D1 |
+| Điều khoản đã ngừng còn trong danh sách Không áp dụng: không đánh dấu được điều khoản nào khác | I2 |
+| Gửi báo cáo đánh giá đúng lúc người khác lưu câu hỏi: câu chưa đánh giá lọt vào đợt đã báo cáo | I3 |
+| Xem xét lãnh đạo: một quyết định có người phụ trách đã khóa thì không thêm, sửa, bỏ được quyết định nào; sửa thì mất người phụ trách | I4, D2 |
+| Thêm quyết định quên ghi nội dung thì mất phần đã gõ | D3 |
+| Kỳ xem xét hai năm bắt đầu giữa quý: số liệu hồ sơ bỏ sót quý đầu | I5 |
+| PDF: chữ nghiêng, chữ đậm của đoạn trước lan sang bảng, khối ký | I6 |
+| PDF hỏng giữa chừng để lại tài liệu tạm trên Drive | I7 |
+| Mất phản hồi khi tải báo cáo, gửi lại lúc lượt đầu còn chạy: báo lỗi | I8 |
+| Đổi bộ lọc khi báo cáo đang tải: báo cáo cũ hiện dưới bộ lọc mới | D4 |
+| Số trên màn khác số liệu trong tệp cùng số báo cáo (dữ liệu đổi giữa lúc xem và lúc tải) | D5, D6, I9 |
+| Excel: nhận xét, chú thích dài bị cắt còn một dòng | D7 |
+
+Phần giả lập Google Docs (`tests/gas-mock.mjs`) chép từ kho ME: đoạn thêm vào thừa hưởng đậm, nghiêng như Google Docs thật.
 
 ## Chờ anh quyết
 

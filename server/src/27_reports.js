@@ -806,7 +806,7 @@ function reportPdfOf_(ctx, run, snap) {
 /**
  * report.save {report_run_id, kind, filters, format: PDF | XLSX}: báo cáo có mã. report_run_id chưa có → tính và lưu bản chụp, cấp mã
  * BC-yymm-001; đã có (bấm Tải PDF rồi Tải Excel, hoặc mở báo cáo đã lưu) → dùng lại bản chụp và mã cũ (bỏ qua kind/filters).
- * PDF: trả {run, file_name, mime_type, content_b64}; XLSX: trả {run, report (bản chụp có mã), layout, logo_rev, file_name} để app dựng Excel.
+ * PDF: trả {run, layout, logo_rev, file_name, mime_type, content_b64} (bố cục của bản đã lưu, app hiện đúng số liệu của số vừa cấp); XLSX: trả {run, report (bản chụp có mã), layout, logo_rev, file_name} để app dựng Excel.
  */
 function reportSave_(ctx) {
   var p = ctx.req.payload || {};
@@ -819,7 +819,15 @@ function reportSave_(ctx) {
     if (!reportRunVisible_(ctx.user, run)) throw apiError_('FORBIDDEN');
   } else {
     if (Number(ctx.req.expected_version || 0) !== 0) throw validationError_([fieldError_('expected_version', 'INVALID_VALUE')]);
-    run = reportCreateRun_(ctx, p);
+    try {
+      run = reportCreateRun_(ctx, p);
+    } catch (e) {
+      // App gửi lại vì mất phản hồi mà lượt trước vừa lưu xong: dùng báo cáo đã lưu (d4.13)
+      if (!(e && e.apiErrors || []).some(function (x) { return x.field === 'report_run_id' && x.code === 'ID_EXISTS'; })) throw e;
+      dbReset_();
+      run = findOne_('ReportRuns', 'report_run_id', p.report_run_id);
+      if (!run || !reportRunVisible_(ctx.user, run)) throw e;
+    }
   }
   var snap = reportSnapshotOf_(run);
   if (p.format === 'XLSX') {
@@ -830,7 +838,7 @@ function reportSave_(ctx) {
   var bytes = reportPdfOf_(ctx, run, snap);
   dbReset_();
   var after = findOne_('ReportRuns', 'report_run_id', run.report_run_id) || run;
-  return { run: reportRunResult_(after), file_name: reportFileName_(snap, 'pdf'), mime_type: 'application/pdf', content_b64: b64_(bytes) };
+  return { run: reportRunResult_(after), layout: reportLayout_(snap), logo_rev: reportLogoRev_(), file_name: reportFileName_(snap, 'pdf'), mime_type: 'application/pdf', content_b64: b64_(bytes) };
 }
 
 /** report.list {kind?}: báo cáo đã lưu, mới nhất trước (tối đa 200) */

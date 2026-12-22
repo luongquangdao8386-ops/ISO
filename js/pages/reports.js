@@ -27,6 +27,8 @@ const INIT = { kind: 'CATALOG', dept: '', scope: 'ISSUED', grain: 'MONTH', end: 
 const state = { ...INIT };
 /** Bản xem trước / báo cáo đang làm: {sig, runId, code, layout, logo} — đổi bộ lọc thì bỏ */
 let cur = null;
+/** Lượt Xem báo cáo mới nhất: phản hồi của lượt cũ, hoặc của bộ lọc đã đổi, thì bỏ */
+let runSeq = 0;
 
 /** Loại báo cáo người dùng xem được (như reportKindAllowed_ của máy chủ) */
 export function kindAllowed(kind) {
@@ -68,6 +70,8 @@ function filtersOf(s) {
   if (s.kind === 'CAPA') return s.capa ? { capa_id: s.capa, form: s.cform || 'CAR' } : { dept: s.dept, year: Number(s.year) || Number(today().slice(0, 4)), state: s.cstate, source: s.csource || 'ALL' };
   return { item_id: s.item };
 }
+/** Số liệu của hai bố cục có như nhau không (bỏ qua ngày lập, số báo cáo, câu "số liệu tính lúc…") */
+const figures = (l) => JSON.stringify([l.title_vi, l.tiles, l.sections.map((s) => [s.heading, s.kv, s.table])]);
 const sigOf = (s) => JSON.stringify([s.kind, filtersOf(s)]);
 
 function applyQuery(q) {
@@ -152,10 +156,10 @@ export async function saveAndBuild({ runId, kind, filters, format }) {
   }
   if (!r.ok) return r;
   const d = r.data;
-  if (format === 'PDF') return { ok: true, run: d.run, file: new File([b64ToBytes(d.content_b64)], d.file_name, { type: d.mime_type || 'application/pdf' }) };
-  const logo = await reportLogo(d.logo_rev).catch(() => null);
+  const logo = d.layout ? await reportLogo(d.logo_rev).catch(() => null) : null;
+  if (format === 'PDF') return { ok: true, run: d.run, layout: d.layout, logo, file: new File([b64ToBytes(d.content_b64)], d.file_name, { type: d.mime_type || 'application/pdf' }) };
   const file = await reportExcelFile(d.layout, logo, d.file_name);
-  return { ok: true, run: d.run, layout: d.layout, file };
+  return { ok: true, run: d.run, layout: d.layout, logo, file };
 }
 
 async function download(btn, job, after) {
@@ -206,7 +210,7 @@ export async function renderReports(view, ctx) {
     view.innerHTML = `<div class="card empty-state">${ICON.reports}<p class="muted">${bi('rp.server_old')}</p></div>`;
     return;
   }
-  if (ctx.entered) { freshFilters(ctx, state, INIT); applyQuery(query); cur = null; }
+  if (ctx.entered) { freshFilters(ctx, state, INIT); applyQuery(query); cur = null; runSeq++; }
   const capaReady = await capaOn();
   const ncrReady = await ncrOn();
   // Đánh giá nội bộ (4a): chương trình năm hoặc một đợt (kế hoạch / checklist)
@@ -354,8 +358,8 @@ export async function renderReports(view, ctx) {
   const afterSave = (res) => {
     if (cur && cur.runId === res.run.report_run_id) {
       cur.code = res.run.code;
-      if (!cur.layout && res.layout) cur.layout = res.layout;
-      if (cur.layout) {
+      // Bản trên màn = đúng bản đã lưu dưới số này (số liệu có thể đã đổi từ lúc xem trước)
+      if (res.layout) { cur.layout = res.layout; cur.logo = res.logo; } else if (cur.layout) {
         const k = cur.layout.meta_right.findIndex((l) => l[0] === biText('rpt.number'));
         if (k >= 0) cur.layout.meta_right[k] = [cur.layout.meta_right[k][0], res.run.code];
       }
@@ -413,13 +417,15 @@ export async function renderReports(view, ctx) {
     $('#rp-run', view).addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       if (!navigator.onLine) { toast(bi('rp.need_network'), 'err'); return; }
+      const my = ++runSeq, sig = sigOf(state);
       busy(btn, true);
       const r = await api('report.run', { kind: state.kind, filters: filtersOf(state) }, { retry: true, timeoutMs: 120000 });
+      const logo = r.ok ? await reportLogo(r.data.logo_rev).catch(() => null) : null;
       busy(btn, false);
+      if (my !== runSeq || sig !== sigOf(state)) return; // đã đổi bộ lọc hoặc bấm lượt mới trong lúc chờ
       if (!r.ok) { toast(esc(resMsg(r)), 'err'); return; }
-      const sig = sigOf(state);
-      const keep = cur && cur.sig === sig && cur.code ? cur : null;
-      const logo = await reportLogo(r.data.logo_rev).catch(() => null);
+      // Giữ số đã cấp chỉ khi số liệu còn y như bản đã lưu; khác thì là báo cáo mới, tải về sẽ có số mới
+      const keep = cur && cur.sig === sig && cur.code && cur.layout && figures(cur.layout) === figures(r.data.layout) ? cur : null;
       cur = { sig, runId: keep ? keep.runId : uuid(), code: keep ? keep.code : '', layout: r.data.layout, logo };
       if (keep) { const k = cur.layout.meta_right.findIndex((l) => l[0] === biText('rpt.number')); if (k >= 0) cur.layout.meta_right[k] = [cur.layout.meta_right[k][0], keep.code]; }
       draw();

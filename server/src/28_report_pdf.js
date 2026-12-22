@@ -374,8 +374,14 @@ function pdfPara_(p, o) {
   p.setSpacingBefore(o.before || 0);
   p.setSpacingAfter(o.after || 0);
   if (o.line) p.setLineSpacing(o.line);
-  if (o.text !== undefined) pdfText_(p, o.size, o.color, o.bold, o.italic);
+  // Google Docs: đoạn thêm vào thừa hưởng đậm, nghiêng của đoạn trước → luôn đặt rõ, kẻo dòng chú thích nghiêng làm nghiêng phần sau (d4.13)
+  if (o.text !== undefined) pdfText_(p, o.size, o.color, !!o.bold, !!o.italic);
   return p;
+}
+
+/** Bảng thêm vào cuối: bỏ đậm, nghiêng thừa hưởng từ đoạn đứng trước (Google Docs) — mọi bảng của PDF dùng hàm này (d4.13) */
+function pdfAppendTable_(pd, cells) {
+  return pdfText_(pd.body.appendTable(cells), null, null, false, false);
 }
 
 /**
@@ -463,7 +469,7 @@ function pdfCellAlign_(c, align) {
 /** Thông tin hai cột: trái (bộ lọc), phải (số báo cáo, ngày lập, người lập — căn phải). lines = [[nhãn, giá trị]] */
 function pdfMeta_(pd, left, right) {
   var fmt = function (l) { return l[1] ? l[0] + ': ' + l[1] : l[0]; };
-  var t = pdfPlain_(pd.body.appendTable([[left.map(fmt).join('\n'), right.map(fmt).join('\n')]]));
+  var t = pdfPlain_(pdfAppendTable_(pd, [[left.map(fmt).join('\n'), right.map(fmt).join('\n')]]));
   t.setColumnWidth(0, Math.round(pd.width * 0.56)).setColumnWidth(1, pd.width - Math.round(pd.width * 0.56));
   pdfText_(t, 9, PDF_C_.ink);
   var r = t.getRow(0);
@@ -483,7 +489,7 @@ function pdfTiles_(pd, items) {
     for (var j = 0; j < per; j++) row.push('');
     rows.push(row);
   }
-  var t = pd.body.appendTable(rows);
+  var t = pdfAppendTable_(pd, rows);
   t.setBorderWidth(3).setBorderColor(PDF_C_.white);
   var w = Math.floor(pd.width / per);
   for (var k = 0; k < per; k++) t.setColumnWidth(k, w);
@@ -546,7 +552,7 @@ function pdfTable_(pd, tb, opts) {
   var data = tb.rows.map(function (r, i) { return numbered ? [String(opts.total && i === tb.rows.length - 1 ? '' : i + 1)].concat(r) : r.slice(); });
   data = data.map(function (r) { return r.map(function (x) { return x === null || x === undefined ? '' : String(x); }); });
   if (!data.length) data = [h.map(function (x, i) { return i === (numbered ? 1 : 0) ? lab_('rpt.none') : ''; })];
-  var t = pd.body.appendTable([h].concat(data));
+  var t = pdfAppendTable_(pd, [h].concat(data));
   t.setBorderWidth(1).setBorderColor(PDF_C_.line);
   var widths = pdfColWidths_(h, data, ty, pd.width, numbered ? 22 : 0);
   widths.forEach(function (w, i) { t.setColumnWidth(i, w); });
@@ -590,7 +596,7 @@ function pdfTable_(pd, tb, opts) {
 /** Bảng nhãn – giá trị: cột nhãn nền nhạt */
 function pdfKv_(pd, kv) {
   var data = kv.length ? kv : [[lab_('rpt.none'), '']];
-  var t = pd.body.appendTable(data.map(function (r) { return [String(r[0]), String(r[1] === null || r[1] === undefined ? '' : r[1])]; }));
+  var t = pdfAppendTable_(pd, data.map(function (r) { return [String(r[0]), String(r[1] === null || r[1] === undefined ? '' : r[1])]; }));
   t.setBorderWidth(1).setBorderColor(PDF_C_.line);
   var wl = Math.round(pd.width * 0.28);
   t.setColumnWidth(0, wl).setColumnWidth(1, pd.width - wl);
@@ -610,7 +616,7 @@ function pdfSign_(pd, sign) {
   var cols = sign.middle ? [[sign.prepared, sign.prepared_name], [sign.middle, sign.middle_name], [sign.approved, sign.approved_name]]
     : [[sign.prepared, sign.prepared_name], [sign.approved, sign.approved_name]];
   var n = cols.length;
-  var t = pdfPlain_(pd.body.appendTable([
+  var t = pdfPlain_(pdfAppendTable_(pd, [
     cols.map(function (c) { return c[0]; }),
     cols.map(function () { return sign.hint; }),
     cols.map(function () { return '\n\n\n'; }),
@@ -632,6 +638,16 @@ function pdfSign_(pd, sign) {
 function reportPdfBuild_(snap) {
   var lay = reportLayout_(snap);
   var pd = pdfStart_({ wide: true, footer: lay.footer });
+  try {
+    return pdfBody_(pd, lay);
+  } catch (e) {
+    // Google báo lỗi giữa chừng: không để tài liệu tạm nằm lại trên Drive (d4.13)
+    try { DriveApp.getFileById(pd.doc.getId()).setTrashed(true); } catch (e2) { /* bỏ qua */ }
+    throw e;
+  }
+}
+
+function pdfBody_(pd, lay) {
   pdfTitle_(pd, String(lay.title_vi || '').toUpperCase(), lay.title_zh);
   pdfMeta_(pd, lay.meta_left, lay.meta_right);
   pdfTiles_(pd, lay.tiles);

@@ -6,11 +6,12 @@
 // BM-ISO-05-01 (báo cáo PDF / Excel). Ghi cần mạng. Quyền phía app chỉ để ẩn/hiện nút (data.js); máy chủ kiểm lại.
 import { api, bi, biText, esc, fmtDate, fmtDateTime, badge, uuid, resMsg } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
-import { byId, recs, users, userName, today, addDaysIso, mreviewOn, MR_INPUTS, MR_MANUAL, MR_DECISION_KINDS, mrDecisions, canSeeMreview,
+import { byId, recs, users, pickable, userName, today, addDaysIso, mreviewOn, MR_INPUTS, MR_MANUAL, MR_DECISION_KINDS, mrDecisions, canSeeMreview,
   canEditMreview, canDoDecision, mrDecisionLate } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, dateInput, bilingualInputs, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
+import { dialogUnsent } from '../keep.js';
 
 const MAX_DECISIONS = 30;
 
@@ -168,7 +169,7 @@ function decisionHtml(d, i, r, um) {
 /** Hộp thoại quyết định (thêm / sửa) */
 async function decisionDialog(d, um) {
   const v = d || { kind: 'IMPROVE', text_vi: '', text_zh: '', owner_user_id: '', owner_name: '', due: '' };
-  const uOpts = [...um.values()].filter((u) => u.active !== false).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)));
+  const uOpts = pickable(um.values(), 'user_id', v.owner_user_id).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)));
   return dialog({
     title: bi(d ? 'mr.dec_edit' : 'mr.dec_add'),
     wide: true,
@@ -294,14 +295,14 @@ export async function renderMreview(view, ctx) {
   on('mr-dec-add', async () => {
     const d = await decisionDialog(null, um);
     if (!d) return;
-    if (!d.kind || (!d.text_vi && !d.text_zh)) { toast(bi('mr.dec_need'), 'err'); return; }
+    if (!d.kind || (!d.text_vi && !d.text_zh)) { dialogUnsent(); toast(bi('mr.dec_need'), 'err'); return; }
     await saveDecisions(ds.concat([d]));
   });
   view.querySelectorAll('[data-dec-ed]').forEach((b) => b.addEventListener('click', async () => {
     const cur = ds.find((x) => x.id === b.dataset.decEd);
     const d = await decisionDialog(cur, um);
     if (!d) return;
-    if (!d.kind || (!d.text_vi && !d.text_zh)) { toast(bi('mr.dec_need'), 'err'); return; }
+    if (!d.kind || (!d.text_vi && !d.text_zh)) { dialogUnsent(); toast(bi('mr.dec_need'), 'err'); return; }
     await saveDecisions(ds.map((x) => (x.id === d.id ? { ...x, ...d } : x)));
   }));
   view.querySelectorAll('[data-dec-rm]').forEach((b) => b.addEventListener('click', async () => {

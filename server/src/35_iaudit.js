@@ -198,14 +198,17 @@ function auditStdsIn_(errs, raw) {
 }
 
 /** Danh sách Không áp dụng [{c, r}] từ payload: điều khoản có trong Clauses thuộc chuẩn của chương trình, lý do bắt buộc */
-function auditNaIn_(errs, raw, stds, byId) {
+function auditNaIn_(errs, raw, stds, byId, cur) {
   if (!Array.isArray(raw)) { errs.push(fieldError_('na', 'INVALID_VALUE')); return []; }
   if (raw.length > AUDIT_MAX_NA_) { errs.push(fieldError_('na', 'INVALID_VALUE')); return []; }
-  var out = [], idx = {};
+  var out = [], idx = {}, old = {};
+  (cur && cur.na_json || []).forEach(function (x) { if (x) old[x.c] = 1; });
   raw.forEach(function (x, i) {
     x = x || {};
     var c = String(x.c || ''), r = trimStr_(x.r || '');
     var cl = byId[c];
+    // Điều khoản đã ngừng sau khi đánh dấu (nhập lại Excel): app gửi cả danh sách cũ → bỏ dòng đó, không chặn các dòng khác (d4.13)
+    if (old[c] && (!cl || cl.active === false)) return;
     if (!cl || cl.active === false || stds.indexOf(cl.std) < 0) { errs.push(fieldError_('na.' + i + '.c', 'INVALID_VALUE')); return; }
     if (!r) { errs.push(fieldError_('na.' + i + '.r', 'REQUIRED')); return; }
     if (r.length > 200) { errs.push(fieldError_('na.' + i + '.r', 'TOO_LONG')); return; }
@@ -216,21 +219,23 @@ function auditNaIn_(errs, raw, stds, byId) {
 }
 
 /** Đoàn đánh giá từ payload [{u?, n, d?, r: L | M}]: người trong app phải có cờ Đánh giá viên hoặc là Thư ký ISO / Quản trị; người ngoài app
- *  ghi tên (+ bộ phận công tác); không ai thuộc bộ phận được đánh giá; tối đa một trưởng đoàn */
-function auditTeamIn_(errs, raw, dept) {
+ *  ghi tên (+ bộ phận công tác); không ai thuộc bộ phận được đánh giá; tối đa một trưởng đoàn. cur: đợt đang sửa — người đã ở trong đoàn mà
+ *  sau đó bị khóa hoặc bỏ cờ thì giữ được, kẻo không sửa được ngày, địa điểm (d4.13) */
+function auditTeamIn_(errs, raw, dept, cur) {
   if (!Array.isArray(raw)) raw = [];
   if (raw.length > AUDIT_MAX_TEAM_) { errs.push(fieldError_('team', 'AUDIT_TEAM_MAX')); return []; }
-  var out = [], seen = {}, leads = 0;
+  var out = [], seen = {}, leads = 0, old = {};
+  auditTeam_(cur).forEach(function (t) { if (t && t.u) old[t.u] = 1; });
   raw.forEach(function (t, i) {
     t = t || {};
     var uid = trimStr_(t.u || ''), name = trimStr_(t.n || ''), d = trimStr_(t.d || ''), r = t.r === 'L' ? 'L' : 'M';
     var f = 'team.' + i;
     if (uid) {
       var usr = findOne_('Users', 'user_id', uid);
-      if (!usr || !usr.active) { errs.push(fieldError_(f, 'NOT_FOUND')); return; }
+      if (!usr || (!usr.active && !old[uid])) { errs.push(fieldError_(f, 'NOT_FOUND')); return; }
       if (seen[uid]) { errs.push(fieldError_(f, 'AUDIT_TEAM_DUP')); return; }
       seen[uid] = 1;
-      if (!usr.auditor && !isSecretary_(usr)) errs.push(fieldError_(f, 'AUDIT_NOT_AUDITOR'));
+      if (!old[uid] && !usr.auditor && !isSecretary_(usr)) errs.push(fieldError_(f, 'AUDIT_NOT_AUDITOR'));
       if (dept && deptList_(usr.dept_codes).indexOf(dept) >= 0) errs.push(fieldError_(f, 'AUDIT_OWN_DEPT'));
       name = usr.display_name || name;
     } else if (!name) { errs.push(fieldError_(f, 'REQUIRED')); return; }
@@ -307,7 +312,7 @@ function auditProgramSave_(ctx) {
     if (used) errs.push(fieldError_('stds', 'AUDIT_STD_USED'));
   }
   var na = p.na === undefined ? (cur ? (cur.na_json || []).filter(function (x) { return byId[x.c] && stds.indexOf(byId[x.c].std) >= 0; }) : [])
-    : auditNaIn_(errs, p.na, stds, byId);
+    : auditNaIn_(errs, p.na, stds, byId, cur);
   ['title', 'objective', 'scope'].forEach(function (f) { ['_vi', '_zh'].forEach(function (l) { capaTextLen_(errs, p, f + l, f === 'title' ? 200 : 2000); }); });
   if (errs.length) throw validationError_(errs);
   if (!isSecretary_(ctx.user)) throw apiError_('FORBIDDEN');
@@ -570,8 +575,8 @@ function auditSave_(ctx) {
     tx[f[0]] = v;
   });
   var teamGiven = p.team !== undefined && p.team !== null;
-  var team = teamGiven ? auditTeamIn_(errs, p.team, dept) : (a ? auditTeam_(a) : []);
-  if (!teamGiven && a && dept && dept !== a.dept_code) auditTeamIn_(errs, team, dept); // đổi bộ phận: kiểm lại đoàn hiện có
+  var team = teamGiven ? auditTeamIn_(errs, p.team, dept, a) : (a ? auditTeam_(a) : []);
+  if (!teamGiven && a && dept && dept !== a.dept_code) auditTeamIn_(errs, team, dept, a); // đổi bộ phận: kiểm lại đoàn hiện có
   if (a && a.state === 'READY') {
     if (!date) errs.push(fieldError_('audit_date', 'REQUIRED'));
     if (!auditLeadOf_(team)) errs.push(fieldError_('team', 'AUDIT_NO_LEAD'));
@@ -739,6 +744,13 @@ function canEditChecks_(u, a) {
   return a.state === 'IN_PROGRESS' && canRecordAudit_(u, a);
 }
 
+/** Dưới khóa ghi: đợt còn cho thêm, sửa câu hỏi — trưởng đoàn vừa gửi báo cáo trong lúc người khác bấm Lưu (d4.13) */
+function auditCheckOpen_(ctx, id) {
+  var a = findOne_('Audits', 'audit_id', id);
+  if (!a || a.archived_at || ['PLANNED', 'READY', 'IN_PROGRESS'].indexOf(a.state) < 0) throw stateInvalid_();
+  if (!canEditChecks_(ctx.user, a)) throw apiError_('FORBIDDEN');
+}
+
 function auditCheckClauseIn_(errs, f, v, a) {
   v = trimStr_(v || '');
   if (v && (a.clauses_json || []).indexOf(v) < 0) errs.push(fieldError_(f, 'AUDIT_CLAUSE_NOT_IN'));
@@ -774,6 +786,7 @@ function auditCheckSave_(ctx) {
   return executeWrite_(ctx, {
     entity_type: 'AUD_CHK', entity_id: p.check_id,
     build: function () {
+      auditCheckOpen_(ctx, x.a.audit_id);
       var row;
       if (isNew) {
         assertNewId_('AuditChecks', 'check_id', p.check_id);
@@ -835,6 +848,7 @@ function auditCheckAdd_(ctx) {
   return executeWrite_(ctx, {
     entity_type: 'AUDIT', entity_id: x.a.audit_id,
     build: function () {
+      auditCheckOpen_(ctx, x.a.audit_id);
       var cur = auditChecksOf_(x.a.audit_id);
       if (cur.length + clean.length > AUDIT_MAX_CHECKS_) throw validationError_([fieldError_('checks', 'AUDIT_CHECKS_MAX')]);
       var seq = cur.reduce(function (m, c) { return Math.max(m, Number(c.seq) || 0); }, 0);

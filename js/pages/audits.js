@@ -364,11 +364,13 @@ export async function renderProgramForm(view, ctx) {
 
 /* ====================== Đợt đánh giá + kế hoạch đợt (/audit/new?program=, /audit/:id/edit) ====================== */
 
-/** Người trong app chọn được vào đoàn: Đánh giá viên, Thư ký ISO, Quản trị (máy chủ cũ không gửi cờ → mọi người đang hoạt động) */
-async function auditorOptions() {
-  const all = [...(await users()).values()].filter((u) => u.active !== false);
+/** Người trong app chọn được vào đoàn: Đánh giá viên, Thư ký ISO, Quản trị (máy chủ cũ không gửi cờ → mọi người đang hoạt động); người đang ở
+ *  trong đoàn mà đã bị khóa hoặc bỏ cờ vẫn có tên, kẻo lưu lại thì rơi khỏi đoàn */
+async function auditorOptions(team) {
+  const inTeam = new Set(team.map((t) => t.u).filter(Boolean));
+  const all = [...(await users()).values()].filter((u) => u.active !== false || inTeam.has(u.user_id));
   const known = all.some((u) => u.auditor !== undefined);
-  return all.filter((u) => !known || u.auditor || u.iso_secretary || Number(u.role_level) >= 4)
+  return all.filter((u) => !known || inTeam.has(u.user_id) || u.auditor || u.iso_secretary || Number(u.role_level) >= 4)
     .sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)));
 }
 
@@ -423,16 +425,17 @@ export async function renderAuditForm(view, ctx) {
   if (!progEdit && !planEdit) { notOn(view, 'aud.no_edit'); return; }
   if (needNet(view)) return;
   const deps = (await depts()).filter((d) => d.active !== false);
-  const allDeps = (await allDepts()).filter((d) => d.active !== false);
+  const inTeamDept = new Set(auditTeam(a || {}).map((t) => t.d).filter(Boolean));
+  const allDeps = (await allDepts()).filter((d) => d.active !== false || inTeamDept.has(d.dept_code));
   const clauses = await recs('CLAUSE');
   const formsMap = formsByClause(await items(), clauses);
   const others = (await auditsOf(pg.program_id)).filter((x) => x.state !== 'CANCELLED' && (!a || x.audit_id !== a.audit_id));
-  const opts = await auditorOptions();
   const um = await users();
   const y = Number(pg.year);
   const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
   const v = a ? { ...a } : { dept_code: deps.length === 1 ? deps[0].dept_code : '', plan_month: '', title_vi: '', title_zh: '', clauses_json: [], team_json: [], note_vi: '', note_zh: '' };
   let team = auditTeam(v).map((x) => ({ ...x }));
+  const opts = await auditorOptions(team);
   const clMap = new Map(clauses.map((c) => [c.clause_id, c]));
   const progRO = `<section class="aud-ro">${kv('aud.dept', esc(v.dept_code))}${kv('aud.month', monthText(v.plan_month))}${kv('aud.title_f', auditTitle(v))}
     ${kv('aud.clauses', (v.clauses_json || []).map((id) => clauseLab(clMap.get(id)) || esc(id)).join('; '))}

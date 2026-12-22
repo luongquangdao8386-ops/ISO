@@ -1,5 +1,5 @@
 /**
- * ISO · 体系管理 — Code.gs 1.0.0-d4.12
+ * ISO · 体系管理 — Code.gs 1.0.0-d4.13
  * TỆP TẠO TỰ ĐỘNG từ server/src/*.js bằng "npm run build". Không sửa tay.
  * Dán toàn bộ nội dung vào tệp Code.gs của dự án Apps Script ISO (ISO_MayChu_THU / ISO_MayChu_THAT).
  * Không chứa ID, khóa bí mật hay dữ liệu: các giá trị đó nằm trong Thuộc tính tập lệnh.
@@ -13,7 +13,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.12';
+var SERVER_VERSION = '1.0.0-d4.13';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -9651,7 +9651,7 @@ function reportPdfOf_(ctx, run, snap) {
 /**
  * report.save {report_run_id, kind, filters, format: PDF | XLSX}: báo cáo có mã. report_run_id chưa có → tính và lưu bản chụp, cấp mã
  * BC-yymm-001; đã có (bấm Tải PDF rồi Tải Excel, hoặc mở báo cáo đã lưu) → dùng lại bản chụp và mã cũ (bỏ qua kind/filters).
- * PDF: trả {run, file_name, mime_type, content_b64}; XLSX: trả {run, report (bản chụp có mã), layout, logo_rev, file_name} để app dựng Excel.
+ * PDF: trả {run, layout, logo_rev, file_name, mime_type, content_b64} (bố cục của bản đã lưu, app hiện đúng số liệu của số vừa cấp); XLSX: trả {run, report (bản chụp có mã), layout, logo_rev, file_name} để app dựng Excel.
  */
 function reportSave_(ctx) {
   var p = ctx.req.payload || {};
@@ -9664,7 +9664,15 @@ function reportSave_(ctx) {
     if (!reportRunVisible_(ctx.user, run)) throw apiError_('FORBIDDEN');
   } else {
     if (Number(ctx.req.expected_version || 0) !== 0) throw validationError_([fieldError_('expected_version', 'INVALID_VALUE')]);
-    run = reportCreateRun_(ctx, p);
+    try {
+      run = reportCreateRun_(ctx, p);
+    } catch (e) {
+      // App gửi lại vì mất phản hồi mà lượt trước vừa lưu xong: dùng báo cáo đã lưu (d4.13)
+      if (!(e && e.apiErrors || []).some(function (x) { return x.field === 'report_run_id' && x.code === 'ID_EXISTS'; })) throw e;
+      dbReset_();
+      run = findOne_('ReportRuns', 'report_run_id', p.report_run_id);
+      if (!run || !reportRunVisible_(ctx.user, run)) throw e;
+    }
   }
   var snap = reportSnapshotOf_(run);
   if (p.format === 'XLSX') {
@@ -9675,7 +9683,7 @@ function reportSave_(ctx) {
   var bytes = reportPdfOf_(ctx, run, snap);
   dbReset_();
   var after = findOne_('ReportRuns', 'report_run_id', run.report_run_id) || run;
-  return { run: reportRunResult_(after), file_name: reportFileName_(snap, 'pdf'), mime_type: 'application/pdf', content_b64: b64_(bytes) };
+  return { run: reportRunResult_(after), layout: reportLayout_(snap), logo_rev: reportLogoRev_(), file_name: reportFileName_(snap, 'pdf'), mime_type: 'application/pdf', content_b64: b64_(bytes) };
 }
 
 /** report.list {kind?}: báo cáo đã lưu, mới nhất trước (tối đa 200) */
@@ -10074,8 +10082,14 @@ function pdfPara_(p, o) {
   p.setSpacingBefore(o.before || 0);
   p.setSpacingAfter(o.after || 0);
   if (o.line) p.setLineSpacing(o.line);
-  if (o.text !== undefined) pdfText_(p, o.size, o.color, o.bold, o.italic);
+  // Google Docs: đoạn thêm vào thừa hưởng đậm, nghiêng của đoạn trước → luôn đặt rõ, kẻo dòng chú thích nghiêng làm nghiêng phần sau (d4.13)
+  if (o.text !== undefined) pdfText_(p, o.size, o.color, !!o.bold, !!o.italic);
   return p;
+}
+
+/** Bảng thêm vào cuối: bỏ đậm, nghiêng thừa hưởng từ đoạn đứng trước (Google Docs) — mọi bảng của PDF dùng hàm này (d4.13) */
+function pdfAppendTable_(pd, cells) {
+  return pdfText_(pd.body.appendTable(cells), null, null, false, false);
 }
 
 /**
@@ -10163,7 +10177,7 @@ function pdfCellAlign_(c, align) {
 /** Thông tin hai cột: trái (bộ lọc), phải (số báo cáo, ngày lập, người lập — căn phải). lines = [[nhãn, giá trị]] */
 function pdfMeta_(pd, left, right) {
   var fmt = function (l) { return l[1] ? l[0] + ': ' + l[1] : l[0]; };
-  var t = pdfPlain_(pd.body.appendTable([[left.map(fmt).join('\n'), right.map(fmt).join('\n')]]));
+  var t = pdfPlain_(pdfAppendTable_(pd, [[left.map(fmt).join('\n'), right.map(fmt).join('\n')]]));
   t.setColumnWidth(0, Math.round(pd.width * 0.56)).setColumnWidth(1, pd.width - Math.round(pd.width * 0.56));
   pdfText_(t, 9, PDF_C_.ink);
   var r = t.getRow(0);
@@ -10183,7 +10197,7 @@ function pdfTiles_(pd, items) {
     for (var j = 0; j < per; j++) row.push('');
     rows.push(row);
   }
-  var t = pd.body.appendTable(rows);
+  var t = pdfAppendTable_(pd, rows);
   t.setBorderWidth(3).setBorderColor(PDF_C_.white);
   var w = Math.floor(pd.width / per);
   for (var k = 0; k < per; k++) t.setColumnWidth(k, w);
@@ -10246,7 +10260,7 @@ function pdfTable_(pd, tb, opts) {
   var data = tb.rows.map(function (r, i) { return numbered ? [String(opts.total && i === tb.rows.length - 1 ? '' : i + 1)].concat(r) : r.slice(); });
   data = data.map(function (r) { return r.map(function (x) { return x === null || x === undefined ? '' : String(x); }); });
   if (!data.length) data = [h.map(function (x, i) { return i === (numbered ? 1 : 0) ? lab_('rpt.none') : ''; })];
-  var t = pd.body.appendTable([h].concat(data));
+  var t = pdfAppendTable_(pd, [h].concat(data));
   t.setBorderWidth(1).setBorderColor(PDF_C_.line);
   var widths = pdfColWidths_(h, data, ty, pd.width, numbered ? 22 : 0);
   widths.forEach(function (w, i) { t.setColumnWidth(i, w); });
@@ -10290,7 +10304,7 @@ function pdfTable_(pd, tb, opts) {
 /** Bảng nhãn – giá trị: cột nhãn nền nhạt */
 function pdfKv_(pd, kv) {
   var data = kv.length ? kv : [[lab_('rpt.none'), '']];
-  var t = pd.body.appendTable(data.map(function (r) { return [String(r[0]), String(r[1] === null || r[1] === undefined ? '' : r[1])]; }));
+  var t = pdfAppendTable_(pd, data.map(function (r) { return [String(r[0]), String(r[1] === null || r[1] === undefined ? '' : r[1])]; }));
   t.setBorderWidth(1).setBorderColor(PDF_C_.line);
   var wl = Math.round(pd.width * 0.28);
   t.setColumnWidth(0, wl).setColumnWidth(1, pd.width - wl);
@@ -10310,7 +10324,7 @@ function pdfSign_(pd, sign) {
   var cols = sign.middle ? [[sign.prepared, sign.prepared_name], [sign.middle, sign.middle_name], [sign.approved, sign.approved_name]]
     : [[sign.prepared, sign.prepared_name], [sign.approved, sign.approved_name]];
   var n = cols.length;
-  var t = pdfPlain_(pd.body.appendTable([
+  var t = pdfPlain_(pdfAppendTable_(pd, [
     cols.map(function (c) { return c[0]; }),
     cols.map(function () { return sign.hint; }),
     cols.map(function () { return '\n\n\n'; }),
@@ -10332,6 +10346,16 @@ function pdfSign_(pd, sign) {
 function reportPdfBuild_(snap) {
   var lay = reportLayout_(snap);
   var pd = pdfStart_({ wide: true, footer: lay.footer });
+  try {
+    return pdfBody_(pd, lay);
+  } catch (e) {
+    // Google báo lỗi giữa chừng: không để tài liệu tạm nằm lại trên Drive (d4.13)
+    try { DriveApp.getFileById(pd.doc.getId()).setTrashed(true); } catch (e2) { /* bỏ qua */ }
+    throw e;
+  }
+}
+
+function pdfBody_(pd, lay) {
   pdfTitle_(pd, String(lay.title_vi || '').toUpperCase(), lay.title_zh);
   pdfMeta_(pd, lay.meta_left, lay.meta_right);
   pdfTiles_(pd, lay.tiles);
@@ -13379,14 +13403,17 @@ function auditStdsIn_(errs, raw) {
 }
 
 /** Danh sách Không áp dụng [{c, r}] từ payload: điều khoản có trong Clauses thuộc chuẩn của chương trình, lý do bắt buộc */
-function auditNaIn_(errs, raw, stds, byId) {
+function auditNaIn_(errs, raw, stds, byId, cur) {
   if (!Array.isArray(raw)) { errs.push(fieldError_('na', 'INVALID_VALUE')); return []; }
   if (raw.length > AUDIT_MAX_NA_) { errs.push(fieldError_('na', 'INVALID_VALUE')); return []; }
-  var out = [], idx = {};
+  var out = [], idx = {}, old = {};
+  (cur && cur.na_json || []).forEach(function (x) { if (x) old[x.c] = 1; });
   raw.forEach(function (x, i) {
     x = x || {};
     var c = String(x.c || ''), r = trimStr_(x.r || '');
     var cl = byId[c];
+    // Điều khoản đã ngừng sau khi đánh dấu (nhập lại Excel): app gửi cả danh sách cũ → bỏ dòng đó, không chặn các dòng khác (d4.13)
+    if (old[c] && (!cl || cl.active === false)) return;
     if (!cl || cl.active === false || stds.indexOf(cl.std) < 0) { errs.push(fieldError_('na.' + i + '.c', 'INVALID_VALUE')); return; }
     if (!r) { errs.push(fieldError_('na.' + i + '.r', 'REQUIRED')); return; }
     if (r.length > 200) { errs.push(fieldError_('na.' + i + '.r', 'TOO_LONG')); return; }
@@ -13397,21 +13424,23 @@ function auditNaIn_(errs, raw, stds, byId) {
 }
 
 /** Đoàn đánh giá từ payload [{u?, n, d?, r: L | M}]: người trong app phải có cờ Đánh giá viên hoặc là Thư ký ISO / Quản trị; người ngoài app
- *  ghi tên (+ bộ phận công tác); không ai thuộc bộ phận được đánh giá; tối đa một trưởng đoàn */
-function auditTeamIn_(errs, raw, dept) {
+ *  ghi tên (+ bộ phận công tác); không ai thuộc bộ phận được đánh giá; tối đa một trưởng đoàn. cur: đợt đang sửa — người đã ở trong đoàn mà
+ *  sau đó bị khóa hoặc bỏ cờ thì giữ được, kẻo không sửa được ngày, địa điểm (d4.13) */
+function auditTeamIn_(errs, raw, dept, cur) {
   if (!Array.isArray(raw)) raw = [];
   if (raw.length > AUDIT_MAX_TEAM_) { errs.push(fieldError_('team', 'AUDIT_TEAM_MAX')); return []; }
-  var out = [], seen = {}, leads = 0;
+  var out = [], seen = {}, leads = 0, old = {};
+  auditTeam_(cur).forEach(function (t) { if (t && t.u) old[t.u] = 1; });
   raw.forEach(function (t, i) {
     t = t || {};
     var uid = trimStr_(t.u || ''), name = trimStr_(t.n || ''), d = trimStr_(t.d || ''), r = t.r === 'L' ? 'L' : 'M';
     var f = 'team.' + i;
     if (uid) {
       var usr = findOne_('Users', 'user_id', uid);
-      if (!usr || !usr.active) { errs.push(fieldError_(f, 'NOT_FOUND')); return; }
+      if (!usr || (!usr.active && !old[uid])) { errs.push(fieldError_(f, 'NOT_FOUND')); return; }
       if (seen[uid]) { errs.push(fieldError_(f, 'AUDIT_TEAM_DUP')); return; }
       seen[uid] = 1;
-      if (!usr.auditor && !isSecretary_(usr)) errs.push(fieldError_(f, 'AUDIT_NOT_AUDITOR'));
+      if (!old[uid] && !usr.auditor && !isSecretary_(usr)) errs.push(fieldError_(f, 'AUDIT_NOT_AUDITOR'));
       if (dept && deptList_(usr.dept_codes).indexOf(dept) >= 0) errs.push(fieldError_(f, 'AUDIT_OWN_DEPT'));
       name = usr.display_name || name;
     } else if (!name) { errs.push(fieldError_(f, 'REQUIRED')); return; }
@@ -13488,7 +13517,7 @@ function auditProgramSave_(ctx) {
     if (used) errs.push(fieldError_('stds', 'AUDIT_STD_USED'));
   }
   var na = p.na === undefined ? (cur ? (cur.na_json || []).filter(function (x) { return byId[x.c] && stds.indexOf(byId[x.c].std) >= 0; }) : [])
-    : auditNaIn_(errs, p.na, stds, byId);
+    : auditNaIn_(errs, p.na, stds, byId, cur);
   ['title', 'objective', 'scope'].forEach(function (f) { ['_vi', '_zh'].forEach(function (l) { capaTextLen_(errs, p, f + l, f === 'title' ? 200 : 2000); }); });
   if (errs.length) throw validationError_(errs);
   if (!isSecretary_(ctx.user)) throw apiError_('FORBIDDEN');
@@ -13751,8 +13780,8 @@ function auditSave_(ctx) {
     tx[f[0]] = v;
   });
   var teamGiven = p.team !== undefined && p.team !== null;
-  var team = teamGiven ? auditTeamIn_(errs, p.team, dept) : (a ? auditTeam_(a) : []);
-  if (!teamGiven && a && dept && dept !== a.dept_code) auditTeamIn_(errs, team, dept); // đổi bộ phận: kiểm lại đoàn hiện có
+  var team = teamGiven ? auditTeamIn_(errs, p.team, dept, a) : (a ? auditTeam_(a) : []);
+  if (!teamGiven && a && dept && dept !== a.dept_code) auditTeamIn_(errs, team, dept, a); // đổi bộ phận: kiểm lại đoàn hiện có
   if (a && a.state === 'READY') {
     if (!date) errs.push(fieldError_('audit_date', 'REQUIRED'));
     if (!auditLeadOf_(team)) errs.push(fieldError_('team', 'AUDIT_NO_LEAD'));
@@ -13920,6 +13949,13 @@ function canEditChecks_(u, a) {
   return a.state === 'IN_PROGRESS' && canRecordAudit_(u, a);
 }
 
+/** Dưới khóa ghi: đợt còn cho thêm, sửa câu hỏi — trưởng đoàn vừa gửi báo cáo trong lúc người khác bấm Lưu (d4.13) */
+function auditCheckOpen_(ctx, id) {
+  var a = findOne_('Audits', 'audit_id', id);
+  if (!a || a.archived_at || ['PLANNED', 'READY', 'IN_PROGRESS'].indexOf(a.state) < 0) throw stateInvalid_();
+  if (!canEditChecks_(ctx.user, a)) throw apiError_('FORBIDDEN');
+}
+
 function auditCheckClauseIn_(errs, f, v, a) {
   v = trimStr_(v || '');
   if (v && (a.clauses_json || []).indexOf(v) < 0) errs.push(fieldError_(f, 'AUDIT_CLAUSE_NOT_IN'));
@@ -13955,6 +13991,7 @@ function auditCheckSave_(ctx) {
   return executeWrite_(ctx, {
     entity_type: 'AUD_CHK', entity_id: p.check_id,
     build: function () {
+      auditCheckOpen_(ctx, x.a.audit_id);
       var row;
       if (isNew) {
         assertNewId_('AuditChecks', 'check_id', p.check_id);
@@ -14016,6 +14053,7 @@ function auditCheckAdd_(ctx) {
   return executeWrite_(ctx, {
     entity_type: 'AUDIT', entity_id: x.a.audit_id,
     build: function () {
+      auditCheckOpen_(ctx, x.a.audit_id);
       var cur = auditChecksOf_(x.a.audit_id);
       if (cur.length + clean.length > AUDIT_MAX_CHECKS_) throw validationError_([fieldError_('checks', 'AUDIT_CHECKS_MAX')]);
       var seq = cur.reduce(function (m, c) { return Math.max(m, Number(c.seq) || 0); }, 0);
@@ -14947,7 +14985,8 @@ function mrRecords_(from, to, today) {
   var grain = months > 12 ? 'QUARTER' : 'MONTH';
   var endKey = periodOf_(grain, end).key;
   var n = grain === 'MONTH' ? months : Math.floor(mi(end) / 3) - Math.floor(mi(from) / 3) + 1;
-  var rr = reportRecords_(mrSysCtx_(), { dept: '', grain: grain, end: endKey, n: Math.max(1, Math.min(grain === 'MONTH' ? 12 : 8, n)) }, today);
+  // Kỳ dài nhất hai năm (MR_MAX_DAYS_), bắt đầu giữa quý thì chạm 9 quý (d4.13)
+  var rr = reportRecords_(mrSysCtx_(), { dept: '', grain: grain, end: endKey, n: Math.max(1, Math.min(grain === 'MONTH' ? 12 : 9, n)) }, today);
   var t = rr.data.totals;
   return { tracked: t.items, ok: t.ok, late: t.late, rate: t.rate, items_late: t.items_late, events: t.events, grain: grain,
     cols: rr.data.cols.map(function (c) { return c.key; }),
@@ -15084,12 +15123,13 @@ function mrDecisionsIn_(errs, raw, cur) {
     if (!tv && !tz) errs.push(fieldError_(f('text'), 'REQUIRED_ONE_LANGUAGE'));
     if (tv.length > 1000 || tz.length > 1000) errs.push(fieldError_(f('text'), 'TOO_LONG'));
     var ou = trimStr_(d.owner_user_id);
-    if (ou && (!users[ou] || !users[ou].active)) errs.push(fieldError_(f('owner_user_id'), 'NOT_FOUND'));
+    var o = old[d.id];
+    // Người phụ trách đã ghi từ trước mà sau đó bị khóa: giữ được, kẻo không thêm, sửa được quyết định nào khác (d4.13)
+    if (ou && (!users[ou] || (!users[ou].active && !(o && o.owner_user_id === ou)))) errs.push(fieldError_(f('owner_user_id'), 'NOT_FOUND'));
     var on = trimStr_(d.owner_name);
     if (on.length > 120) errs.push(fieldError_(f('owner_name'), 'TOO_LONG'));
     var due = trimStr_(d.due);
     if (due && !isDateStr_(due)) errs.push(fieldError_(f('due'), 'INVALID_DATE'));
-    var o = old[d.id];
     out.push({ id: d.id, kind: kind, text_vi: tv, text_zh: tz, owner_user_id: ou, owner_name: ou ? '' : on, due: due,
       state: o ? o.state || 'OPEN' : 'OPEN', done_date: o ? o.done_date || '' : '', note: o ? o.note || '' : '', by: o ? o.by || '' : '', at: o ? o.at || '' : '' });
   });

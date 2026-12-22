@@ -19,6 +19,15 @@ function tableCell(type, v) {
 
 const ALIGN = { num: 'r', date: 'c', mid: 'c', code: 'l', text: 'l' };
 
+/** Bề rộng chữ tính theo số ký tự thường: chữ Trung rộng gần gấp đôi */
+const textLen = (s) => { let n = 0; for (const ch of s) n += ch > '\u2e7f' ? 1.9 : 1; return n; };
+/** Chiều cao dòng (pt) cho chữ xuống dòng trong ô gộp rộng wch ký tự: Excel chỉ tự giãn dòng của ô không gộp */
+function mergedHeight(s, wch, sz) {
+  const cap = Math.max(8, wch * 11 / sz * 0.92);
+  const lines = String(s || '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(textLen(l) / cap)), 0);
+  return lines > 1 ? Math.min(409, Math.round(lines * sz * 1.4 + 4)) : 0;
+}
+
 /**
  * Bố cục → sheet: {ws, styles: [[ô, kiểu]], heights: {dòng: pt}}. top: số dòng trống chừa cho logo.
  * Số cột = bảng rộng nhất (+ cột #), tối thiểu 4 (ô số tóm tắt).
@@ -30,6 +39,7 @@ export function layoutSheet(X, lay, { top = 0 } = {}) {
   const merges = [];
   const width = Math.max(5, ...lay.sections.map((s) => (s.table ? s.table.head.length + 1 : 3)));
   const colLen = new Array(width).fill(6);
+  const tall = []; // [dòng, cột đầu, cột cuối của ô gộp, chữ, cỡ chữ] — tính chiều cao sau khi biết bề rộng cột
   let r = top; // dòng 0-based
   const ref = (rr, c) => X.utils.encode_cell({ r: rr, c });
   const put = (rr, c, o, style) => {
@@ -39,7 +49,7 @@ export function layoutSheet(X, lay, { top = 0 } = {}) {
     if (style) styles.push([ref(rr, c), style]);
   };
   const text = (s) => ({ t: 's', v: String(s === null || s === undefined ? '' : s) });
-  const note = (s, style = 'rpt_note') => { put(r, 0, text(s), style); merges.push({ s: { r, c: 0 }, e: { r, c: width - 1 } }); r++; };
+  const note = (s, style = 'rpt_note') => { put(r, 0, text(s), style); tall.push([r, 0, width - 1, s, 8]); merges.push({ s: { r, c: 0 }, e: { r, c: width - 1 } }); r++; };
   const grow = (c, s) => { const n = String(s || '').split('\n').reduce((m, x) => Math.max(m, x.length), 0); if (n > colLen[c]) colLen[c] = n; };
 
   put(r, 0, text(String(lay.title_vi || '').toUpperCase()), 'rpt_title'); merges.push({ s: { r, c: 0 }, e: { r, c: width - 1 } }); heights[r + 1] = 22; r++;
@@ -77,6 +87,7 @@ export function layoutSheet(X, lay, { top = 0 } = {}) {
         put(r, 2, text(v), 'rpt_l');
         for (let c = 3; c < width; c++) put(r, c, text(''), 'rpt_l');
         merges.push({ s: { r, c: 2 }, e: { r, c: width - 1 } });
+        tall.push([r, 0, 1, k, 8], [r, 2, width - 1, v, 9]);
         r++;
       }
     }
@@ -124,6 +135,10 @@ export function layoutSheet(X, lay, { top = 0 } = {}) {
   ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, r - 1), c: width - 1 } });
   ws['!merges'] = merges;
   ws['!cols'] = colLen.map((n, c) => ({ wch: c === 0 ? 5 : Math.max(8, Math.min(40, n + 2)) }));
+  for (const [rr, c0, c1, s, sz] of tall) {
+    const h = mergedHeight(s, ws['!cols'].slice(c0, c1 + 1).reduce((n, c) => n + c.wch, 0), sz);
+    if (h > (heights[rr + 1] || 0)) heights[rr + 1] = h;
+  }
   ws['!margins'] = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 };
   return { ws, styles, heights, rows: r, width };
 }

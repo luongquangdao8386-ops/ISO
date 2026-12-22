@@ -121,6 +121,9 @@ export function dialogMemory(title, body) {
   };
 }
 
+/** Hộp thoại đã đóng mà thiếu ô bắt buộc, chưa gửi đi: giữ chữ đã gõ cho lần mở lại */
+export const dialogUnsent = () => dialogWrite()(false);
+
 /** Gọi lúc bắt đầu ghi; hàm trả về gọi khi biết kết quả: ghi được thì quên, không thì giữ chữ của hộp thoại vừa bấm Lưu */
 export function dialogWrite() {
   const w = waiting;

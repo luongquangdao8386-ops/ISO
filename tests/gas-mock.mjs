@@ -403,7 +403,7 @@ function makeDocumentApp(drive) {
   const HorizontalAlignment = enumOf('LEFT', 'CENTER', 'RIGHT', 'JUSTIFY');
   const VerticalAlignment = enumOf('BOTTOM', 'CENTER', 'TOP');
   const ParagraphHeading = enumOf('NORMAL', 'HEADING1', 'HEADING2', 'HEADING3', 'HEADING4', 'HEADING5', 'HEADING6', 'TITLE', 'SUBTITLE');
-  const ElementType = enumOf('BODY_SECTION', 'HEADER_SECTION', 'FOOTER_SECTION', 'PARAGRAPH', 'TABLE', 'TABLE_ROW', 'TABLE_CELL', 'TEXT', 'INLINE_IMAGE', 'HORIZONTAL_RULE');
+  const ElementType = enumOf('BODY_SECTION', 'HEADER_SECTION', 'FOOTER_SECTION', 'PARAGRAPH', 'TABLE', 'TABLE_ROW', 'TABLE_CELL', 'TEXT', 'INLINE_IMAGE', 'HORIZONTAL_RULE', 'PAGE_BREAK');
   const fail = (m) => { throw new Error('DocumentApp (giả lập): ' + m); };
   const num = (v, what, { int = false, min = 0 } = {}) => {
     if (typeof v !== 'number' || !isFinite(v) || v < min || (int && !Number.isInteger(v))) fail(what + ' không hợp lệ: ' + v);
@@ -414,18 +414,37 @@ function makeDocumentApp(drive) {
   const attrs = (el, o) => {
     if (!o || typeof o !== 'object') fail('setAttributes cần object');
     Object.keys(o).forEach((k) => { if (!(k in Attribute)) fail('thuộc tính lạ ' + k); });
-    Object.assign(el.st, o); return el;
+    Object.assign(el.st, o);
+    ['BOLD', 'ITALIC'].forEach((k) => { if (o[k] !== undefined && o[k] !== null) setStyle(el, k, o[k]); });
+    return el;
   };
-  // Chữ của một phần tử (đoạn, ô, hàng, bảng, phần): định dạng ghi vào phần tử
+  // Đậm / nghiêng như Google Docs (d4.60): đoạn và bảng thêm vào thừa hưởng đoạn đứng trước cùng khung; đặt cho bảng, hàng, ô thì
+  // mọi đoạn bên trong đổi theo. Đoạn sau một bảng thừa hưởng đoạn cùng khung gần nhất trước bảng.
+  const parasIn = (el) => (el.kind === 'p' ? [el] : el.kind === 'table' ? el.rows.flatMap(parasIn) : el.kind === 'row' ? el.cells.flatMap(parasIn) : (el.children || []).flatMap(parasIn));
+  const setStyle = (owner, k, v) => { owner.st[k] = v; parasIn(owner).forEach((p) => { p.st[k] = v; }); };
+  const inherit = (o, el) => {
+    const prev = [...o.children].reverse().find((x) => x.kind === 'p');
+    if (prev) for (const k of ['BOLD', 'ITALIC']) if (prev.st[k] !== undefined) parasIn(el).forEach((p) => { p.st[k] = prev.st[k]; });
+    return el;
+  };
+  // Chữ của một phần tử (đoạn, ô, hàng, bảng, phần). Định dạng cả phần tử (1 tham số) ghi vào owner.st; theo khoảng chữ (start, endInclusive, giá trị) ghi vào owner.runs
   function makeText(owner) {
+    const put = (a, key, v) => {
+      if (a.length !== 3) { if (key === 'BOLD' || key === 'ITALIC') setStyle(owner, key, v); else owner.st[key] = v; return; }
+      const [s, e] = a, len = owner.getText().length;
+      if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e < s || e >= len) fail('khoảng chữ không hợp lệ ' + s + '–' + e + ' (dài ' + len + ')');
+      (owner.runs || (owner.runs = [])).push({ start: s, end: e, [key]: v });
+    };
+    const val = (a) => (a.length === 3 ? a[2] : a[0]);
+    const bool = (a, what) => { const v = val(a); if (typeof v !== 'boolean') fail(what + ' cần boolean'); return v; };
     const t = {
       getType: () => ElementType.TEXT,
       getText: () => owner.getText(),
-      setFontSize: (...a) => { owner.st.FONT_SIZE = num(a.length === 3 ? a[2] : a[0], 'cỡ chữ', { int: true, min: 1 }); return t; },
-      setBold: (...a) => { const v = a.length === 3 ? a[2] : a[0]; if (typeof v !== 'boolean') fail('setBold cần boolean'); owner.st.BOLD = v; return t; },
-      setItalic: (...a) => { const v = a.length === 3 ? a[2] : a[0]; if (typeof v !== 'boolean') fail('setItalic cần boolean'); owner.st.ITALIC = v; return t; },
-      setForegroundColor: (...a) => { owner.st.FOREGROUND_COLOR = color(a.length === 3 ? a[2] : a[0]); return t; },
-      setBackgroundColor: (...a) => { owner.st.TEXT_BG = color(a.length === 3 ? a[2] : a[0]); return t; },
+      setFontSize: (...a) => { put(a, 'FONT_SIZE', num(val(a), 'cỡ chữ', { int: true, min: 1 })); return t; },
+      setBold: (...a) => { put(a, 'BOLD', bool(a, 'setBold')); return t; },
+      setItalic: (...a) => { put(a, 'ITALIC', bool(a, 'setItalic')); return t; },
+      setForegroundColor: (...a) => { put(a, 'FOREGROUND_COLOR', color(val(a))); return t; },
+      setBackgroundColor: (...a) => { put(a, 'TEXT_BG', color(val(a))); return t; },
       setAttributes: (o) => { attrs(owner, o); return t; }
     };
     return t;
@@ -509,7 +528,7 @@ function makeDocumentApp(drive) {
     Object.assign(c, container(c), {
       getType: () => ElementType.TABLE_CELL, asTableCell: () => c,
       getText: () => c.children.map((x) => x.getText()).join('\n'),
-      setText: (t) => { c.children = [makePara(String(t))]; return c; },
+      setText: (t) => { const p = makePara(String(t)); inherit(c, p); c.children = [p]; return c; },
       setBackgroundColor: (v) => { c.st.BACKGROUND_COLOR = color(v); return c; },
       setPaddingTop: (v) => { c.st.PADDING_TOP = num(v, 'padding'); return c; },
       setPaddingBottom: (v) => { c.st.PADDING_BOTTOM = num(v, 'padding'); return c; },
@@ -522,11 +541,23 @@ function makeDocumentApp(drive) {
     });
     return c;
   }
+  // Element.removeFromParent() (có trong tài liệu Apps Script cho Paragraph, Table, PageBreak): bỏ phần tử khỏi khung chứa
+  // (Docs không bỏ được đoạn đứng cuối thân tài liệu, d4.60)
+  function removable(o, el) {
+    el.removeFromParent = () => {
+      const i = o.children.indexOf(el);
+      if (i < 0) fail('phần tử không còn trong khung');
+      if (o.kind === 'body' && el.kind === 'p' && i === o.children.length - 1) fail("Can't remove the last paragraph in a document section.");
+      o.children.splice(i, 1);
+      return el;
+    };
+    return el;
+  }
   // Phần chung của khung chứa (thân, đầu/chân trang, ô bảng)
   function container(o) {
     return {
-      appendParagraph: (t) => { const p = makePara(typeof t === 'string' ? t : fail('appendParagraph cần chuỗi')); o.children.push(p); return p; },
-      appendTable: (cells) => { const t = makeTable(cells); o.children.push(t); return t; },
+      appendParagraph: (t) => { const p = makePara(typeof t === 'string' ? t : fail('appendParagraph cần chuỗi')); o.children.push(removable(o, inherit(o, p))); return p; },
+      appendTable: (cells) => { const t = makeTable(cells); o.children.push(removable(o, inherit(o, t))); return t; },
       getChild: (i) => { if (!Number.isInteger(i) || i < 0 || i >= o.children.length) fail('getChild ngoài phạm vi ' + i); return o.children[i]; },
       getNumChildren: () => o.children.length
     };
@@ -545,7 +576,9 @@ function makeDocumentApp(drive) {
       Object.assign(s, {
         setMarginTop: m('MARGIN_TOP'), setMarginBottom: m('MARGIN_BOTTOM'), setMarginLeft: m('MARGIN_LEFT'), setMarginRight: m('MARGIN_RIGHT'),
         setPageWidth: m('PAGE_WIDTH'), setPageHeight: m('PAGE_HEIGHT'),
-        appendImage: (blob) => { const im = makeImage(blob); const p = makePara(''); p.images.push(im); s.children.push(p); return im; }
+        appendImage: (blob) => { const im = makeImage(blob); const p = makePara(''); p.images.push(im); s.children.push(p); return im; },
+        // Body.appendPageBreak() (có trong tài liệu Apps Script): ngắt trang
+        appendPageBreak: () => { const pb = { kind: 'pagebreak', st: {}, getType: () => ElementType.PAGE_BREAK, getText: () => '' }; s.children.push(removable(s, pb)); return pb; }
       });
     }
     return s;
@@ -556,7 +589,7 @@ function makeDocumentApp(drive) {
     const out = [];
     const walk = (x) => {
       if (x.kind === 'p') { x.images.forEach(() => out.push('[IMAGE]')); out.push(x.text); return; }
-      if (x.kind === 'table') { x.rows.forEach((r) => out.push(r.cells.map((c) => c.children.map((ch) => (ch.kind === 'p' ? ch.text : ch.getText())).join('\n')).join(' | '))); return; }
+      if (x.kind === 'table') { x.rows.forEach((r) => out.push(r.cells.map((c) => c.children.map((ch) => (ch.kind === 'p' ? ch.images.map(() => '[IMAGE]').join('') + ch.text : ch.getText())).join('\n')).join(' | '))); return; }
     };
     sec.children.forEach(walk);
     return out;
@@ -571,17 +604,22 @@ function makeDocumentApp(drive) {
       docs.set(id, rec);
       drive._registerExternal(id, name, 'application/vnd.google-apps.document');
       drive._docs.set(id, rec);
-      const doc = {
-        getId: () => id, getName: () => name, getBody: () => rec.body,
-        addHeader: () => { if (rec.header) fail('đã có đầu trang'); rec.header = makeSection('header'); return rec.header; },
-        addFooter: () => { if (rec.footer) fail('đã có chân trang'); rec.footer = makeSection('footer'); return rec.footer; },
-        getHeader: () => rec.header, getFooter: () => rec.footer,
-        saveAndClose: () => { rec.saved = true; }
-      };
-      return doc;
+      return handle(rec);
     },
+    // DocumentApp.openById (có trong tài liệu Apps Script): mở lại tài liệu đã tạo (dựng PDF nhiều lượt, Hồ sơ tháng d4.52)
+    openById: (id) => { const rec = docs.get(id); if (!rec) fail('openById: không có tài liệu ' + id); if (drive._files.get(id) && drive._files.get(id).trashed) fail('openById: tài liệu đã vào thùng rác'); return handle(rec); },
     _docs: docs
   };
+  function handle(rec) {
+    const id = rec.id, name = rec.name;
+    return {
+      getId: () => id, getName: () => name, getBody: () => rec.body,
+      addHeader: () => { if (rec.header) fail('đã có đầu trang'); rec.header = makeSection('header'); return rec.header; },
+      addFooter: () => { if (rec.footer) fail('đã có chân trang'); rec.footer = makeSection('footer'); return rec.footer; },
+      getHeader: () => rec.header, getFooter: () => rec.footer,
+      saveAndClose: () => { rec.saved = true; }
+    };
+  }
   return app;
 }
 

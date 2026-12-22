@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.12 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.13 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -159,15 +159,15 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
 
-## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.12) — dán Code.gs, không cần migrateSchema
+## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.13) — dán Code.gs, không cần migrateSchema
 
 Chỉ sửa lỗi, không thêm chức năng, không đổi bố cục. Chi tiết từng lỗi: `LO_TRINH_RA_SOAT.md`. **Chưa phát hành** (chờ câu "phát hành ISO").
 
 **Anh phải làm (sau khi Claude đã phát hành):**
 1. <https://script.google.com> → `ISO_MayChu_THAT` → `Code.gs` → Ctrl+A → xóa → mở
    `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/Code.gs` → Ctrl+A → Ctrl+C → dán → **Lưu**.
-2. **Triển khai → Quản lý các bản triển khai** → bút chì → **Phiên bản mới** → Mô tả `d4.12 ra soat loi` → **Triển khai**.
-3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.12`.
+2. **Triển khai → Quản lý các bản triển khai** → bút chì → **Phiên bản mới** → Mô tả `d4.13 ra soat loi` → **Triển khai**.
+3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.13`.
 
 **Đã sửa ở 4.9 (lưu dữ liệu, đồng bộ, mất mạng, ghi trùng):**
 - Máy chủ Google đứt giữa lúc lưu: gửi lại là ghi nốt, không báo "đã lưu" mà mất dữ liệu, không trùng mã hồ sơ, máy khác vẫn nhận được.
@@ -195,6 +195,12 @@ Chỉ sửa lỗi, không thêm chức năng, không đổi bố cục. Chi ti�
 - Người khác vừa sửa cùng phiếu: app tự lên bản mới, giữ ô anh vừa sửa; ô hai người cùng sửa thì giữ của họ, chữ của anh hiện ngay dưới ô.
 - Phiếu đề nghị: đổi loại phiếu hoặc app đồng bộ giữa chừng không mất chữ.
 - Bản in sản phẩm không phù hợp không còn ghi mã phiếu khắc phục đã hủy.
+
+**Đã sửa ở 4.13 (đánh giá nội bộ, xem xét lãnh đạo, báo cáo, bản in):**
+- Đoàn đánh giá hoặc quyết định xem xét có người đã bị khóa tài khoản: vẫn sửa được, tên người đó còn nguyên.
+- Báo cáo: số liệu trên màn luôn đúng với tệp mang cùng số; đổi bộ lọc lúc đang tải không hiện nhầm báo cáo cũ.
+- PDF: chữ nghiêng, chữ đậm không lan sang bảng và khối ký. Excel: nhận xét, chú thích dài hiện đủ.
+- Xem xét lãnh đạo kỳ hai năm tính đủ các quý.
 
 ## CẬP NHẬT LÊN BẢN 4.8 (1.0.0-d4.8, Đã làm / Chưa làm, hồ sơ giấy) — dán Code.gs, không cần migrateSchema
 
