@@ -152,7 +152,7 @@ function reportFilters_(kind, f, today) {
     if (f.scope && ['ALL', 'ISSUED'].indexOf(f.scope) < 0) errs.push(fieldError_('filters.scope', 'INVALID_VALUE'));
   } else if (kind === 'RECORDS') {
     var grain = f.grain || 'MONTH';
-    if (!REPORT_GRAINS_[grain]) { errs.push(fieldError_('filters.grain', 'INVALID_VALUE')); grain = 'MONTH'; }
+    if (!own_(REPORT_GRAINS_, grain)) { errs.push(fieldError_('filters.grain', 'INVALID_VALUE')); grain = 'MONTH'; }
     out.grain = grain;
     var cur = periodOf_(grain, today);
     var end = f.end ? reportPeriodOfKey_(grain, f.end) : cur;

@@ -375,7 +375,7 @@ function itemEdit_(ctx) {
   if (level !== null && ITEM_LEVELS_.indexOf(level) < 0) errs.push(fieldError_('level', 'LEVEL_INVALID'));
   var depts = {};
   readRows_('Depts').forEach(function (d) { depts[d.dept_code] = d; });
-  if (p.dept_code !== undefined && !depts[p.dept_code]) errs.push(fieldError_('dept_code', 'DEPT_UNKNOWN'));
+  if (p.dept_code !== undefined && !own_(depts, p.dept_code)) errs.push(fieldError_('dept_code', 'DEPT_UNKNOWN'));
   else if (p.dept_code !== undefined && !inScopeDept_(p.dept_code)) errs.push(fieldError_('dept_code', 'APP_SCOPE'));
   if (isNew && p.dept_code === undefined) errs.push(fieldError_('dept_code', 'REQUIRED'));
   if (p.priority !== undefined && p.priority !== null && p.priority !== '' && [1, 2, 3].indexOf(Number(p.priority)) < 0) errs.push(fieldError_('priority', 'PRIORITY_INVALID'));
@@ -447,7 +447,7 @@ function deptEdit_(ctx) {
   var errs = [];
   if (!DEPT_CODE_RE_.test(code)) errs.push(fieldError_('dept_code', 'CODE_INVALID'));
   if (p.head_user_id && !isUuidV4_(p.head_user_id)) errs.push(fieldError_('head_user_id', 'ID_INVALID'));
-  if (p.head_user_id && !userDirectory_()[p.head_user_id]) errs.push(fieldError_('head_user_id', 'NOT_FOUND'));
+  if (p.head_user_id && !own_(userDirectory_(), p.head_user_id)) errs.push(fieldError_('head_user_id', 'NOT_FOUND'));
   var cur = isNew ? null : findOne_('Depts', 'dept_code', code);
   if (!isNew && !cur) throw apiError_('NOT_FOUND');
   requireOneLang_(errs, p, cur, 'name');

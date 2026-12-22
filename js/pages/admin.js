@@ -1,10 +1,10 @@
 // Quản trị (cần mạng): Người dùng (cấp, bộ phận, Thư ký ISO, Đánh giá viên), Bộ phận (trưởng bộ phận), Logo trên báo cáo,
 // Sao lưu, Nhật ký thao tác, Trạng thái hệ thống (cài đặt), Dữ liệu mẫu (máy chủ THỬ)
-import { api, bi, biText, esc, badge, fmtDateTime, fmtNumber, session, uuid, resMsg, nameText, APP_BASE_URL } from '../core.js';
+import { api, bi, biText, esc, badge, fmtDateTime, fmtNumber, uuid, resMsg, nameText, APP_BASE_URL } from '../core.js';
 import { $, $$, h, ICON, dialog, toast } from '../ui.js';
 import { isWide } from '../shell.js';
 import { roleLevel, isOwner, recs, boot, allDepts, users, pickable, scopeDepts, inScopeDept, can, scopeNames, scopeBi } from '../data.js';
-import { textInput, selectInput, dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, busy, bilingualInputs } from '../form.js';
+import { textInput, selectInput, dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, canRetry, busy, bilingualInputs } from '../form.js';
 import { rememberReportLogo } from '../report-logo.js';
 import { afterCommit } from '../app.js';
 
@@ -44,8 +44,16 @@ function userStatus(u) {
 }
 const levelText = (u) => bi('level.' + u.role_level) + (u.is_system_owner ? ` <span class="badge t-navy">${bi('level.owner')}</span>` : '');
 
-async function showTempPin(code, pin, expires) {
-  const hours = session.settings && session.settings.temp_pin_hours ? session.settings.temp_pin_hours : 72;
+/** res: phản hồi của lần cấp. Không có PIN trong đó = mất phản hồi đầu (máy chủ chỉ trả PIN một lần): báo phải cấp lại */
+async function showTempPin(code, res) {
+  const { temp_pin: pin, temp_pin_expires_at: expires } = res.data || {};
+  if (!pin) {
+    await dialog({ title: `${bi('adm.user.temp_pin_title')} · ${esc(code)}`, body: `<p class="banner warn">${bi('adm.user.temp_pin_lost')}</p>`, actions: [{ label: bi('btn.close'), kind: 'primary', value: true }] });
+    return;
+  }
+  // Số giờ theo hạn máy chủ trả (Cấu hình → temp_pin_hours không gửi xuống app)
+  const left = Math.round((Date.parse(expires) - Date.parse(res.server_time)) / 3600000);
+  const hours = left > 0 ? left : 72;
   await dialog({
     title: `${bi('adm.user.temp_pin_title')} · ${esc(code)}`,
     body: `<p class="temp-pin" aria-label="PIN">${esc(pin)}</p>
@@ -62,7 +70,7 @@ function roleFields(rec, deps) {
     <p class="muted small">${bi('adm.user.level_hint')}</p>
     <div class="fld" data-field="dept_codes"><label>${bi('account.depts')}</label>
       <p class="muted small">${bi('adm.user.depts_hint')}</p>
-      <div class="area-picks">${deps.map((d) => `<label class="check"><input type="checkbox" data-dept="${esc(d.dept_code)}"${cur.includes(d.dept_code) ? ' checked' : ''}><span>${esc(nameText(d))}</span></label>`).join('')}</div>
+      <div class="area-picks">${deps.map((d) => `<label class="check"><input type="checkbox" data-dept="${esc(d.dept_code)}"${cur.includes(d.dept_code) ? ' checked' : ''}><span>${esc(nameText(d))}${d.active === false ? ` (${bi('user_status.DISABLED')})` : ''}</span></label>`).join('')}</div>
       <div class="ferr" role="alert"></div></div>
     <div class="fld" data-field="flags"><label>${bi('account.flags')}</label>
       <label class="check"><input type="checkbox" id="f-iso_secretary"${rec.iso_secretary ? ' checked' : ''}><span>${bi('role.secretary')}</span></label>
@@ -76,13 +84,26 @@ function readRole(wrap) {
     iso_secretary: $('#f-iso_secretary', wrap).checked, auditor: $('#f-auditor', wrap).checked
   };
 }
-async function activeDepts() {
-  return (await allDepts()).filter((d) => d.active !== false);
+/**
+ * Bộ phận cho chọn: đang dùng + bộ phận người này đang giữ dù đã ngừng dùng. Trước d4.14 bộ phận đã ngừng không hiện trong danh sách nên sửa
+ * tên một người là mất bộ phận đó; người chỉ có một bộ phận thành "không giới hạn", xem được mọi bộ phận.
+ */
+async function pickDepts(cur) {
+  const list = await allDepts();
+  const gone = cur.filter((c) => !list.some((d) => d.dept_code === c)).map((c) => ({ dept_code: c, name_vi: c, active: false }));
+  return list.filter((d) => d.active !== false || cur.includes(d.dept_code)).concat(gone);
+}
+/** Ghi chưa được mà bấm lại là có thể được (mất sóng, máy chủ bận, bỏ nhập PIN): hộp thoại ở nguyên với chữ đã gõ (d4.14) */
+function saveAgain(wrap, res) {
+  if (!canRetry(res, wrap)) return false;
+  const box = $('.form-err', wrap);
+  if (res.code !== 'REAUTH_REQUIRED' && box) box.textContent = resMsg(res);
+  return true;
 }
 
 async function userDialog(u) {
   const isNew = !u;
-  const deps = await activeDepts();
+  const deps = await pickDepts(u ? u.dept_codes || [] : []);
   const wrap = h(`<div class="modal" role="dialog" aria-modal="true"><div class="modal-card form-card">
     <h2>${isNew ? bi('adm.user.add') : `${bi('btn.set_role')} · ${esc(u.employee_code)}`}</h2>
     ${isNew ? textInput('employee_code', 'adm.user.code', '', { required: true, maxlength: 40, upper: true }) : ''}
@@ -95,7 +116,8 @@ async function userDialog(u) {
   document.body.appendChild(wrap);
   wireForm(wrap);
   return new Promise((resolve) => {
-    $('[data-x="cancel"]', wrap).addEventListener('click', () => { wrap.remove(); resolve(false); });
+    let sent = false; // đã bấm Lưu mà chưa rõ kết quả rồi bấm Bỏ: vẽ lại danh sách, có thể máy chủ đã ghi
+    $('[data-x="cancel"]', wrap).addEventListener('click', () => { wrap.remove(); resolve(sent); });
     $('[data-x="save"]', wrap).addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       const p = { display_name: readField(wrap, 'display_name'), email: readField(wrap, 'email'), ...readRole(wrap) };
@@ -108,12 +130,13 @@ async function userDialog(u) {
       busy(btn, false);
       if (res.ok) {
         wrap.remove();
-        if (res.data && res.data.temp_pin) await showTempPin(res.data.employee_code || p.employee_code, res.data.temp_pin, res.data.temp_pin_expires_at);
+        if (isNew) await showTempPin((res.data && res.data.employee_code) || p.employee_code, res);
         else toast(bi('form.saved'), 'ok');
         resolve(true);
         return;
       }
       if (res.code === 'VALIDATION_ERROR') { showErrors(wrap, res.errors); return; }
+      if (saveAgain(wrap, res)) { sent = true; return; }
       wrap.remove();
       writeFail(res);
       resolve(false);
@@ -132,7 +155,7 @@ async function userAction(u, kind) {
   const action = { lock: 'user.lock', unlock: 'user.unlock', reset: 'user.resetPin', revoke: 'user.revokeSessions' }[kind];
   const res = await writeWithPin(action, payload, { expected_version: u.record_version });
   if (res.ok) {
-    if (res.data && res.data.temp_pin) await showTempPin(u.employee_code, res.data.temp_pin, res.data.temp_pin_expires_at);
+    if (kind === 'reset') await showTempPin(u.employee_code, res);
     else toast(bi('form.saved'), 'ok');
     return true;
   }
@@ -160,7 +183,8 @@ export async function renderUsers(view, { shell }) {
   const actions = (u) => (canAct(u) ? `<div class="row">
       <button type="button" class="btn small" data-act="role" data-id="${esc(u.user_id)}">${ICON.edit}${bi('btn.set_role')}</button>
       <button type="button" class="btn small" data-act="reset" data-id="${esc(u.user_id)}">${bi('btn.reset_pin')}</button>
-      ${u.active && !u.pin_locked ? `<button type="button" class="btn small" data-act="lock" data-id="${esc(u.user_id)}">${bi('btn.lock')}</button>` : `<button type="button" class="btn small" data-act="unlock" data-id="${esc(u.user_id)}">${bi('btn.unlock')}</button>`}
+      ${u.active ? `<button type="button" class="btn small" data-act="lock" data-id="${esc(u.user_id)}">${bi('btn.lock')}</button>` : ''}
+      ${!u.active || u.pin_locked ? `<button type="button" class="btn small" data-act="unlock" data-id="${esc(u.user_id)}">${bi('btn.unlock')}</button>` : ''}
       ${u.active ? `<button type="button" class="btn small" data-act="revoke" data-id="${esc(u.user_id)}">${bi('btn.revoke_sessions')}</button>` : ''}</div>` : note(u));
   const body = isWide()
     ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>${bi('adm.user.code')}</th><th>${bi('account.display_name')}</th><th>${bi('account.level')}</th><th>${bi('account.depts')}</th><th>${bi('col.status')}</th><th>${bi('adm.user.last_login')}</th><th>${bi('col.actions')}</th></tr></thead>
@@ -203,7 +227,8 @@ async function deptDialog(d) {
   document.body.appendChild(wrap);
   wireForm(wrap);
   return new Promise((resolve) => {
-    $('[data-x="cancel"]', wrap).addEventListener('click', () => { wrap.remove(); resolve(false); });
+    let sent = false; // đã bấm Lưu mà chưa rõ kết quả rồi bấm Bỏ: vẽ lại danh sách, có thể máy chủ đã ghi
+    $('[data-x="cancel"]', wrap).addEventListener('click', () => { wrap.remove(); resolve(sent); });
     $('[data-x="save"]', wrap).addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       const p = { dept_code: isNew ? readField(wrap, 'dept_code') : d.dept_code, name_vi: readField(wrap, 'name_vi'), name_zh: readField(wrap, 'name_zh'), head_user_id: readField(wrap, 'head_user_id') || '' };
@@ -217,6 +242,7 @@ async function deptDialog(d) {
       busy(btn, false);
       if (res.ok) { wrap.remove(); toast(bi('form.saved'), 'ok'); await afterCommit(); resolve(true); return; }
       if (res.code === 'VALIDATION_ERROR') { showErrors(wrap, res.errors); return; }
+      if (saveAgain(wrap, res)) { sent = true; return; }
       wrap.remove();
       writeFail(res);
       resolve(false);
@@ -356,7 +382,7 @@ function wireMirror(view, again) {
 /* ====================== Nhật ký thao tác ====================== */
 
 const auditFilt = { action: '', from: '', to: '' };
-const AUDIT_ACTIONS = ['item.', 'version.', 'doc.', 'tpl.', 'docreq.', 'dist.', 'capa.', 'ncr.', 'iaudit.', 'mreview.', 'import.', 'dept.', 'user.', 'settings.', 'report.', 'bg.', 'backup.', 'system.'];
+const AUDIT_ACTIONS = ['item.', 'version.', 'record.', 'doc.', 'tpl.', 'docreq.', 'dist.', 'capa.', 'ncr.', 'iaudit.', 'mreview.', 'import.', 'evidence.', 'report.', 'dept.', 'user.', 'settings.', 'link.', 'mail.', 'bg.', 'backup.', 'system.'];
 
 function jsonLines(o) {
   if (!o || typeof o !== 'object') return '';
@@ -375,7 +401,7 @@ export async function renderAudit(view, { shell }) {
   if (!r.ok) { view.innerHTML = errBox(r); return; }
   const its = new Map((await recs('ITEM')).map((m) => [m.item_id, m.code]));
   const ent = (a) => esc(its.get(a.entity_id) || (a.entity_type === 'DEPT' ? a.entity_id : (a.entity_id ? a.entity_type : '')));
-  const acts = AUDIT_ACTIONS.filter((x) => roleLevel() >= 4 || !['user.', 'settings.', 'dept.', 'backup.', 'bg.', 'system.'].includes(x));
+  const acts = AUDIT_ACTIONS.filter((x) => roleLevel() >= 4 || !['user.', 'settings.', 'dept.', 'link.', 'mail.', 'backup.', 'bg.', 'system.'].includes(x));
   view.innerHTML = `<div class="filters"><div class="row">
       <select class="sel inp" id="a-act"><option value="">${esc(biText('adm.audit.all'))}</option>${acts.map((x) => `<option value="${x}"${auditFilt.action === x ? ' selected' : ''}>${esc(biText('audit_grp.' + x.replace('.', '')))}</option>`).join('')}</select>
       </div><div class="form-grid">${dateInput('a_from', 'adm.audit.from', auditFilt.from)}${dateInput('a_to', 'adm.audit.to', auditFilt.to)}</div>

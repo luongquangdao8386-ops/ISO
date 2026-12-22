@@ -26,15 +26,53 @@ function auditOwn_(ctx) {
   return { items: logs, operations: ops };
 }
 
-var ADMIN_ACTION_PREFIX_ = ['user.', 'auth.', 'session.', 'pin.', 'settings.', 'system.', 'backup.', 'dept.', 'report.logo', 'sample.', 'mail.', 'bg.set'];
+var ADMIN_ACTION_PREFIX_ = ['user.', 'auth.', 'session.', 'pin.', 'settings.', 'system.', 'backup.', 'dept.', 'report.logo', 'sample.', 'mail.', 'bg.set', 'link.', 'admin.'];
 
-/** audit.view {entity_id?, user_id?, action?, from?, to?, limit?}: Trưởng bộ phận, Quản trị (Trưởng bộ phận không xem thao tác quản trị) */
+/**
+ * Người có bộ phận phụ trách: chỉ thấy việc trên hồ sơ mình xem được (đúng quy tắc đồng bộ, syncProject_) và việc mình làm (d4.14; trước đó thấy
+ * tên khách hàng, lý do trả lại… của bộ phận khác). null = thấy hết. Loại hồ sơ không có trong bảng đồng bộ (lô Excel, báo cáo người khác): ẩn.
+ */
+function auditDeptFilter_(ctx) {
+  if (seesAllDepts_(ctx.user)) return null;
+  var ents = {}, maps = {}, seen = {};
+  syncEntities_().forEach(function (e) { ents[e.type] = e; });
+  var rowsOf = function (sheet) {
+    if (!maps[sheet]) {
+      var m = maps[sheet] = { rows: readRows_(sheet), by: {} };
+      var k = sheetSchema_(sheet).key;
+      m.rows.forEach(function (r) { m.by[r[k]] = r; });
+    }
+    return maps[sheet];
+  };
+  var aux = { tc: { rows: function (sheet) { return rowsOf(sheet).rows; } } };
+  var sees = function (type, id) {
+    var ent = own_(ents, String(type || ''));
+    if (!ent || !id) return false;
+    var key = type + '|' + id;
+    if (seen[key] === undefined) {
+      var row = own_(rowsOf(ent.sheet).by, String(id));
+      // Phân phối ghi theo biểu (dist.issue) hoặc theo dòng (dist.recall, dist.edit)
+      seen[key] = row ? !!syncProject_(ctx, ent, row, aux) : type === 'DIST' && canSeeRecords_(ctx.user, own_(rowsOf('Items').by, String(id)));
+    }
+    return seen[key];
+  };
+  return function (a) {
+    if (a.user_id === ctx.user.user_id) return true;
+    if (a.entity_type !== 'DOCUMENT') return sees(a.entity_type, a.entity_id);
+    var j = a.after_json || {};
+    return sees(j.entity_type, j.entity_id);
+  };
+}
+
+/** audit.view {entity_id?, user_id?, action?, from?, to?, limit?}: Trưởng bộ phận, Quản trị (Trưởng bộ phận không xem thao tác quản trị; người có bộ phận
+ *  phụ trách chỉ xem việc của hồ sơ mình thấy) */
 function auditView_(ctx) {
   var p = ctx.req.payload || {};
   var lvl = Number(ctx.user.role_level);
   var dir = userDirectory_();
   var limit = Math.min(500, Number(p.limit) || 200);
   var from = p.from && isDateStr_(p.from) ? p.from : '', to = p.to && isDateStr_(p.to) ? p.to : '';
+  var visible = auditDeptFilter_(ctx);
   var items = [];
   var rows = readRows_('AuditLogs');
   for (var i = rows.length - 1; i >= 0 && items.length < limit; i--) {
@@ -47,6 +85,7 @@ function auditView_(ctx) {
     var day = String(a.occurred_at).slice(0, 10);
     if (from && day < from) continue;
     if (to && day > to) continue;
+    if (visible && !visible(a)) continue;
     items.push(projectAudit_(ctx, a, dir));
   }
   items.sort(function (x, y) { return String(y.occurred_at).localeCompare(String(x.occurred_at)); });

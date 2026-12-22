@@ -303,6 +303,7 @@ async function writeTries(action, payload, { expected_version, reauth: token = n
   const opts = { write: true, operation_id, expected_version, changes_since: since };
   if (timeoutMs) opts.timeoutMs = timeoutMs;
   if (token) opts.reauth_token = token;
+  noteWriteChanges(since, null);
   const done = (res) => { if (res && res.ok && res.changes) noteWriteChanges(since, res.changes); return res; };
   let r = done(await api(action, payload, opts));
   for (const wait of [1500, 4000, 8000]) {

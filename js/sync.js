@@ -115,7 +115,9 @@ export function upsertLocal(type, rec) {
 
 /* Thay đổi máy chủ gửi kèm phản hồi ghi (changes_since): afterCommit dùng thay cho một lượt sync.changes nếu cùng cursor */
 let writeChanges = null;
-export function noteWriteChanges(since, data) { if (data && Array.isArray(data.changes)) writeChanges = { since: String(since), data }; }
+/** data null: bỏ phần của lượt ghi trước. Lượt ghi trước không ai dùng tới (khóa người dùng, đổi cài đặt…) mà còn giữ thì lần ghi sau bị xung đột hoặc mất
+ * phản hồi lại lấy nhầm nó thay cho việc hỏi máy chủ: màn đứng ở bản cũ, bấm mấy lần cũng xung đột (d4.14) */
+export function noteWriteChanges(since, data) { writeChanges = data && Array.isArray(data.changes) ? { since: String(since), data } : null; }
 export function takeWriteChanges(cursor) {
   const w = writeChanges;
   writeChanges = null;

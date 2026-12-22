@@ -45,7 +45,7 @@ function tplSheetsInput_(list) {
     var n = s && typeof s.n === 'string' ? s.n.trim() : '';
     var p = s && s.p ? String(s.p).toUpperCase() : '';
     var o = s && s.o ? String(s.o).toUpperCase() : '';
-    if (!n || n.length > 100 || seen[n] || !TPL_PAPERS_[p] || (o && o !== 'P' && o !== 'L')) throw validationError_([fieldError_('sheets', 'TPL_SHEETS')]);
+    if (!n || n.length > 100 || seen[n] || !own_(TPL_PAPERS_, p) || (o && o !== 'P' && o !== 'L')) throw validationError_([fieldError_('sheets', 'TPL_SHEETS')]);
     seen[n] = 1;
     var out = { n: n, p: p, o: o };
     if (s.h === true) out.h = true;
@@ -88,7 +88,7 @@ function tplUpload_(ctx) {
   var errs = [];
   if (!isUuidV4_(p.tpl_id)) errs.push(fieldError_('tpl_id', 'ID_INVALID'));
   if (!isUuidV4_(p.document_id)) errs.push(fieldError_('document_id', 'ID_INVALID'));
-  if (!TPL_MIMES_[p.mime_type]) errs.push(fieldError_('mime_type', 'FILE_TYPE'));
+  if (!own_(TPL_MIMES_, p.mime_type)) errs.push(fieldError_('mime_type', 'FILE_TYPE'));
   if (typeof p.content_b64 !== 'string' || !p.content_b64) errs.push(fieldError_('content_b64', 'REQUIRED'));
   var fileName = cleanFileName_(p.file_name);
   if (!fileName) errs.push(fieldError_('file_name', 'REQUIRED'));

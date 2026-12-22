@@ -75,7 +75,7 @@ function distRowInput_(r, i, depts, errs) {
   if (!isUuidV4_(r.dist_id)) errs.push(fieldError_(f('dist_id'), 'ID_INVALID'));
   var dept = trimStr_(r.dept_code);
   if (!dept) errs.push(fieldError_(f('dept_code'), 'REQUIRED'));
-  else if (!depts[dept]) errs.push(fieldError_(f('dept_code'), 'DEPT_UNKNOWN'));
+  else if (!own_(depts, dept)) errs.push(fieldError_(f('dept_code'), 'DEPT_UNKNOWN'));
   var holder = trimStr_(r.holder);
   if (holder.length > 120) errs.push(fieldError_(f('holder'), 'TOO_LONG'));
   var copies = r.copies === undefined || r.copies === null || r.copies === '' ? 1 : Number(r.copies);
@@ -247,7 +247,7 @@ function distEdit_(ctx) {
   var upd = {};
   if (!isVoid) {
     var depts = distDepts_();
-    if (p.dept_code !== undefined) { upd.dept_code = trimStr_(p.dept_code); if (!depts[upd.dept_code]) errs.push(fieldError_('dept_code', 'DEPT_UNKNOWN')); }
+    if (p.dept_code !== undefined) { upd.dept_code = trimStr_(p.dept_code); if (!own_(depts, upd.dept_code)) errs.push(fieldError_('dept_code', 'DEPT_UNKNOWN')); }
     if (p.holder !== undefined) { upd.holder = trimStr_(p.holder); if (upd.holder.length > 120) errs.push(fieldError_('holder', 'TOO_LONG')); }
     if (p.copies !== undefined) { upd.copies = Number(p.copies); if (!(upd.copies >= 1 && upd.copies <= 99) || Math.floor(upd.copies) !== upd.copies) errs.push(fieldError_('copies', 'INVALID_VALUE')); }
     if (p.dist_date !== undefined) upd.dist_date = distDateInput_(p, 'dist_date', today, errs);

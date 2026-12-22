@@ -4,22 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openApp } from '../../tests/ui/harness.mjs';
-import { world, WHO, NOW } from '../../tests/world.mjs';
+import { world, routes, WHO, NOW } from '../../tests/world.mjs';
 
 const OUT = process.argv[2];
 const LABELS = new Set(Object.keys(JSON.parse(fs.readFileSync(new URL('../../i18n/labels.json', import.meta.url), 'utf8'))));
 const DEVS = { web: [1440, 900, false], iphone: [390, 844, true], se: [320, 568, true] };
-export function routes(w) {
-  const { id } = w; const q = w.item('BM-SX-02-01');
-  return ['/', '/menu', '/catalog', '/catalog?std=ISO9001&cl=8.7', '/item/new', `/item/${id.item}`, `/item/${id.item}/edit`, `/item/${w.item('BM-CĐ-04-03').item_id}`, '/versions', `/version/new/${w.item('BM-CL-01-01').item_id}`,
-    `/version/${id.verOld}`, `/version/${id.verCur}`, `/version/${id.verReview}`, `/version/${id.verApproved}`, `/version/${id.verReturned}`, `/version/${id.verDraft}`, '/records', '/record/new', `/record/new?item=${id.item}`, `/record/${id.rec}`, `/record/${id.recBack}`,
-    '/ready', '/coverage', '/coverage?std=BRC', '/requests', '/request/new', `/request/${id.reqWait}`, `/request/${id.reqOk}`, `/request/${id.reqNo}`, `/request/${id.reqNew}`, '/dist', `/dist/new/${id.item}`, '/labels', '/templates', '/templates/upload',
-    '/capa', '/capa/new', '/capa/new?source=COMPLAINT', `/capa/${id.capa}`, `/capa/${id.capa}/edit`, `/capa/${id.capaVerify}`, `/capa/${id.capaClosed}`, `/capa/${id.complaint}`, `/capa/${id.scar}`, `/capa/${id.capaCancelled}`,
-    '/ncr', '/ncr/new', `/ncr/${id.ncrOpen}`, `/ncr/${id.ncrOpen}/edit`, `/ncr/${id.ncrDecided}`, `/ncr/${id.ncrClosed}`, '/audits', '/audits/program/new', `/audits/program/${id.prog27}/edit`, `/audits/program/${id.prog}/edit`,
-    `/audit/new?program=${id.prog27}`, `/audit/${id.audit}`, `/audit/${id.audit}/edit`, `/audit/${id.auditDone}`, `/audit/${id.auditPlan}`, `/audit/${id.auditPlan}/edit`, '/mreview', '/mreview/new', `/mreview/${id.mrHeld}`, `/mreview/${id.mrHeld}/edit`, `/mreview/${id.mrDraft}`, `/mreview/${id.mrDraft}/edit`,
-    '/reports', '/reports?kind=CAPA', '/reports?kind=RECORDS', '/excel', `/excel/batch/${id.batch}`, '/links', '/account', '/account/drafts', '/admin/users', '/admin/depts', '/admin/status', '/admin/report-logo', '/admin/backgrounds', '/admin/backup', '/admin/audit', '/admin/sample', '/admin/mail', '/admin/reset',
-    `/f/${q.qr_key}?r=01`, `/f/${q.qr_key}?r=03`];
-}
 const SKIP_CLICK = /^\/admin\/(reset|sample|backup)|^\/f\/|^\/$|^\/menu/;
 const SKIP_BTN = /Đăng xuất|Xóa sạch|Tải lại|Quay lại|Đóng|In ·|Chụp/;
 const findings = [];

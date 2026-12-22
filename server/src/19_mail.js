@@ -132,7 +132,7 @@ function mailDesired_(mc, opts) {
   var items = readRows_('Items').filter(function (it) { return !it.archived_at && inScope_(it); });
   var itemById = {};
   items.forEach(function (it) { itemById[it.item_id] = it; });
-  var monday = opts.all || mc.wd === 1;
+  var monday = opts.all || mailWeekly_(mc);
   var workday = opts.all || mc.wd <= 5;
 
   // 1. Hồ sơ quá hạn — tóm tắt tuần
@@ -335,6 +335,42 @@ function mailCompose_(u, rows, today, test) {
 /* ---------------- Hàng chờ và gửi ---------------- */
 
 /** Hạn mức người nhận còn lại hôm nay (dùng chung 3 app); null khi không đọc được */
+/**
+ * Hôm nay có gửi tóm tắt tuần không: thứ Hai, hoặc thứ Hai tuần này máy chủ không chạy được (bảo trì, bận, Google bỏ lượt trigger) thì ngày kế tiếp gửi
+ * bù (d4.14; trước đó cả tuần không ai được nhắc). Chỉ bù khi tuần trước máy chủ có chạy: Gmail mới bật giữa tuần thì vẫn chờ thứ Hai.
+ */
+function mailWeekly_(mc) {
+  if (mc.wd === 1) return true;
+  var last = String(stateGet_(readState_(), 'mail.last_at', '') || '').slice(0, 10);
+  var mon = addDaysIso_(mc.today, 1 - mc.wd);
+  return !!last && last < mon && last >= addDaysIso_(mon, -7);
+}
+
+/**
+ * Gửi thư không đi qua bảng Operations: app mất phản hồi thì gửi lại cùng operation_id → trả kết quả lần đầu, không gửi thư thứ hai (d4.14; trước đó
+ * một lần bấm Gửi thử lúc sóng yếu ra tới 4 thư). Lần đầu còn đang chạy → SERVER_BUSY, app tự hỏi lại.
+ */
+function mailOnce_(ctx, fn) {
+  var id = ctx.req.operation_id;
+  if (!isUuidV4_(id)) return fn();
+  var key = 'mo:' + ctx.user.user_id + ':' + id, hash = payloadHash_(ctx), c = cache_();
+  var had = withWriteLock_(function () {
+    var x = c.get(key);
+    if (!x) c.put(key, JSON.stringify({ h: hash }), 300);
+    return x ? JSON.parse(x) : null;
+  });
+  if (had) {
+    if (had.h !== hash) throw apiError_('OPERATION_ID_REUSED');
+    if (!had.r) throw apiError_('SERVER_BUSY');
+    return had.r;
+  }
+  try {
+    var r = fn();
+    c.put(key, JSON.stringify({ h: hash, r: r }), 21600);
+    return r;
+  } catch (e) { c.remove(key); throw e; }
+}
+
 function mailQuota_() {
   try { return MailApp.getRemainingDailyQuota(); } catch (e) { return null; }
 }
@@ -521,7 +557,7 @@ function mailView_(ctx) {
   var logs = readRows_('NotificationLogs');
   var byKey = {};
   logs.forEach(function (n) { if (n.status !== 'SKIPPED') byKey[n.dedupe_key] = n; });
-  var monday = mc.wd === 1, workday = mc.wd <= 5;
+  var monday = mailWeekly_(mc), workday = mc.wd <= 5;
   var preview = rows.map(function (r) {
     var n = r.note, l = byKey[r.key];
     var st = l ? l.status : (n.kind === 'REC_OVERDUE' && !monday ? 'MONDAY' : (n.kind === 'VERSION_WAIT' && !workday ? 'WORKDAY' : 'NEW'));

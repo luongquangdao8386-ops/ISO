@@ -390,7 +390,7 @@ function adminSyncEvidenceNow() {
 
 function linkSourceArg_(p) {
   var src = trimStr_(p && p.source);
-  if (!EVIDENCE_SRC_[src]) throw validationError_([fieldError_('source', 'INVALID_VALUE')]);
+  if (!own_(EVIDENCE_SRC_, src)) throw validationError_([fieldError_('source', 'INVALID_VALUE')]);
   return src;
 }
 

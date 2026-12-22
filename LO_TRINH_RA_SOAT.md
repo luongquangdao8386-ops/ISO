@@ -16,8 +16,8 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Xong | Bản 1.0.0-d4.11: 2 test máy chủ, 8 test giao diện mới (audit3) |
 | 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Xong | Bản 1.0.0-d4.12: 1 test máy chủ, 11 test giao diện mới (audit4) |
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Xong | Bản 1.0.0-d4.13: 9 test máy chủ, 7 test giao diện mới (audit5) |
-| 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Đang làm | |
-| 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Chưa | |
+| 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Xong | Bản 1.0.0-d4.14: 9 test máy chủ, 18 test giao diện mới (audit6) |
+| 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Đang làm | |
 
 ## Tệp của từng phiên
 1. **Lưu và đồng bộ** — máy chủ `00 01 02 03 04 05 08 09 12 13`; app `core sync app main router form media files dict`, `pages/drafts`, `sw.js`, `index.html`, `config.js`.
@@ -110,6 +110,29 @@ Biết mà chưa sửa: biểu đã đặt Không áp dụng, sửa thông tin b
 | Excel: nhận xét, chú thích dài bị cắt còn một dòng | D7 |
 
 Phần giả lập Google Docs (`tests/gas-mock.mjs`) chép từ kho ME: đoạn thêm vào thừa hưởng đậm, nghiêng như Google Docs thật.
+
+### Phiên 6 (d4.14) — test `tests/server/audit6.test.mjs` (U…), `tests/ui/audit6.test.mjs` (T…)
+| Lỗi | Test |
+| --- | --- |
+| Nhật ký thao tác: Trưởng bộ phận đọc được việc của bộ phận khác (tên khách, lý do trả lại), cả thao tác nối M&E / Checksheet | U3, U4 |
+| Sửa người dùng thuộc bộ phận đã ngừng dùng: mất bộ phận đó, người chỉ có một bộ phận thành thấy mọi bộ phận | T4 |
+| Khóa người dùng rồi gặp xung đột hoặc mất phản hồi ở lần ghi sau: app dùng lại phần thay đổi cũ, màn đứng ở bản cũ, bấm mấy lần cũng xung đột | T14b |
+| Cấp PIN tạm mà mất phản hồi: chỉ báo "đã lưu", không ai biết PIN | T1 |
+| Lời nhắc PIN tạm luôn ghi 72 giờ dù Cấu hình đặt khác | T2 |
+| Người đang bị khóa do nhập sai PIN: không khóa hẳn được | T3 |
+| Đăng xuất lúc máy chủ bận hoặc mất mạng: phiên trên máy chủ còn dùng được; hai người lần lượt đăng xuất chỉ nhớ một | T5, T6 |
+| Đổi PIN mất phản hồi: bị đá ra màn Đăng nhập, PIN cũ báo sai, không biết PIN mới đã có hiệu lực | T7, T8, T10 |
+| Máy dùng chung còn giữ PIN mở khóa ngoại tuyến; người sau thấy dữ liệu người trước khi lần tải đầu bị lỗi | T11, T12 |
+| Mở khóa ngoại tuyến sai tới lần khóa cuối: dữ liệu đã tải vẫn còn trên máy | T13 |
+| Hộp thoại người dùng, bộ phận, email nhận nhắc: mất sóng hoặc gõ sai thì mất chữ đã gõ | T14 |
+| Gửi thử, Gửi lại thư mà mất phản hồi: app gửi lại, người nhận được tới 4 thư giống nhau | U8 |
+| Sáng thứ Hai máy chủ không chạy được: cả tuần không có thư tóm tắt hồ sơ quá hạn. Nay gửi bù hôm sau | U9 |
+| Ô lọc nhật ký thiếu Hồ sơ, Kết nối, Gmail; "Logo báo cáo" thực ra gồm cả lưu báo cáo | T15 |
+| Mã bộ phận, loại tệp trùng tên có sẵn của JavaScript được coi là hợp lệ | U7 |
+
+Đã kiểm, không có lỗi: bảng quyền mọi thao tác × mọi cấp, phiên PIN tạm (U1, U2); khóa, hạ cấp, đổi bộ phận có hiệu lực ngay (U5); đếm sai PIN, mã nhập lại PIN, token bị sửa (U6);
+chữ có mã HTML ở mọi màn (T16). `routes(w)` trong `tests/world.mjs` là danh sách mọi màn, dùng chung cho test và `tools/review/clickall.mjs`.
+Thao tác mới phải thêm vào `requests(w)` của `tests/server/audit6.test.mjs`.
 
 ## Chờ anh quyết
 

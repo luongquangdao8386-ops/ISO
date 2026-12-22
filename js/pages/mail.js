@@ -6,6 +6,7 @@ import { $, $$, ICON, toast, dialog } from '../ui.js';
 import { isWide } from '../shell.js';
 import { roleLevel, can } from '../data.js';
 import { writeWithPin, writeFail, busy } from '../form.js';
+import { dialogUnsent } from '../keep.js';
 
 const KINDS = ['REC_OVERDUE', 'REVIEW_DUE', 'VERSION_WAIT', 'CAPA_DUE', 'CAPA_VERIFY', 'CAPA_REPLY', 'NCR_DECIDE', 'NCR_DUE', 'AUDIT_SOON'];
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
@@ -186,7 +187,7 @@ export async function renderMail(view, ctx) {
     const u = rcpt(b.dataset.email);
     const v = await emailDialog(u);
     if (!v) return;
-    if (v.email && !EMAIL_RE.test(v.email)) { toast(bi('mail.bad_email'), 'err'); return; }
+    if (v.email && !EMAIL_RE.test(v.email)) { dialogUnsent(); toast(bi('mail.bad_email'), 'err'); return; }
     await setRecipient(b, u, { email: v.email, confirm: !!(v.email && v.confirm) }, v.email && v.confirm ? 'mail.email_confirmed' : 'mail.email_saved');
   }));
   $$('[data-confirm]', view).forEach((b) => b.addEventListener('click', () => setRecipient(b, rcpt(b.dataset.confirm), { confirm: true }, 'mail.email_confirmed')));

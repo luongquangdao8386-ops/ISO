@@ -40,6 +40,7 @@ export async function loadSession() {
 
 async function saveSession(data, epoch) {
   const s = { token: data.token, expires_at: data.expires_at, kind: data.session_kind, epoch, user: data.user, saved_at: Date.now() };
+  if (session.token !== s.token) session.reauth = null; // lần nhập lại PIN gắn với phiên cũ
   session.token = s.token; session.epoch = epoch; session.user = s.user; session.kind = s.kind; session.expires_at = s.expires_at;
   if (isSharedDevice()) ss.set('session', JSON.stringify(s));
   else await idb.put('iso_auth', 'kv', 'session', s);
@@ -107,6 +108,7 @@ export async function offlineUnlock(pin) {
     if (v.lockout_count >= maxLockouts) {
       await clearVerifier();
       await clearSession();
+      await clearUserData(); // khóa lần cuối: không để dữ liệu trên máy cho người không biết PIN, nháp giữ lại (d4.14)
       return { ok: false, wiped: true };
     }
     await idb.put('iso_auth', 'kv', 'verifier', v);
@@ -166,16 +168,18 @@ export async function login(code, pin, shared, { onStatus } = {}) {
     if (shared) ls.set('shared_device', '1'); else ls.del('shared_device');
     const prev = await getVerifier();
     const prevSession = await idb.get('iso_auth', 'kv', 'session').catch(() => null);
-    const prevUser = (prev && prev.user_id) || (prevSession && prevSession.user && prevSession.user.user_id);
+    // Máy dùng chung (phiên chỉ nằm trong tab, không có PIN ngoại tuyến): nhận ra người trước qua bản dữ liệu đã tải. Trước d4.14 lần tải mới mà
+    // lỗi giữa chừng thì người sau thấy dữ liệu và menu theo quyền của người trước
+    const prevBoot = await idb.get('iso_data', 'meta', 'bootstrap').catch(() => null);
+    const prevUser = (prev && prev.user_id) || (prevSession && prevSession.user && prevSession.user.user_id) || (prevBoot && prevBoot.user && prevBoot.user.user_id);
     if (prevUser && prevUser !== r.data.user.user_id) {
       // Người khác đăng nhập: thu hồi và xóa token, verifier, cache của người trước; nháp giữ riêng
-      if (prevSession && prevSession.token && navigator.onLine) {
-        api('auth.logout', {}, { token: prevSession.token, epoch: prevSession.epoch }).catch(() => {});
-      }
+      if (prevSession && prevSession.token) { await noteLogout(prevSession); flushPendingLogout().catch(() => {}); }
       await idb.del('iso_auth', 'kv', 'session').catch(() => {});
       await clearUserData(); await clearVerifier();
     }
-    if (shared) await idb.del('iso_auth', 'kv', 'session').catch(() => {});
+    // Máy dùng chung không giữ phiên lẫn PIN mở khóa ngoại tuyến của lần đăng nhập trước (d4.14: PIN ngoại tuyến từng còn lại)
+    if (shared) { await idb.del('iso_auth', 'kv', 'session').catch(() => {}); await clearVerifier(); }
     await saveSession(r.data, r.dataset_epoch);
     bindServer();
     if (r.ok) {
@@ -188,8 +192,34 @@ export async function login(code, pin, shared, { onStatus } = {}) {
   return r;
 }
 
+const DEAD_SESSION = ['AUTH_REQUIRED', 'SESSION_EXPIRED', 'DATASET_RESET'];
+/** PIN mới của lần đổi mà máy chủ không trả lời: chưa chắc đã đổi hay chưa */
+let unsurePin = null;
+
+/**
+ * Đổi PIN. Mất phản hồi thì tự gửi lại như đăng nhập. Máy chủ đổi xong là thu hồi mọi phiên cũ, nên gửi lại mà phiên đã hết dùng nghĩa là lần
+ * trước đã đổi xong → đăng nhập bằng PIN mới (d4.14: trước đây bị đá ra màn Đăng nhập, nhập PIN cũ thì báo sai).
+ */
 export async function changePin(currentPin, newPin) {
-  const r = await api('pin.change', { current_pin: currentPin, new_pin: newPin });
+  const payload = { current_pin: currentPin, new_pin: newPin };
+  const opts = { token: session.token, epoch: session.epoch }; // giữ phiên lúc bấm cho mọi lần gửi lại
+  let r = await api('pin.change', payload, opts);
+  for (const wait of [1000, 2500]) {
+    if (r.code !== 'NETWORK_ERROR' || !navigator.onLine || r.transport === 'NO_URL') break;
+    unsurePin = newPin;
+    await new Promise((res) => setTimeout(res, wait));
+    r = await api('pin.change', payload, opts);
+  }
+  if (r.code === 'NETWORK_ERROR') {
+    if (navigator.onLine) unsurePin = newPin;
+    return { ...r, unsure: unsurePin === newPin };
+  }
+  if (r.code === 'AUTH_REQUIRED' && unsurePin === newPin && session.user) {
+    unsurePin = null;
+    const again = await login(session.user.employee_code, newPin, isSharedDevice());
+    return again.ok ? again : r;
+  }
+  unsurePin = null;
   if (r.ok) {
     await saveSession(r.data, r.dataset_epoch || session.epoch);
     try { await createVerifier(newPin, r.data.user, r.data.expires_at); } catch (e) { /* bỏ qua */ }
@@ -206,24 +236,40 @@ export async function reauth(pin) {
 export async function logout() {
   const tok = session.token;
   if (tok) {
-    if (navigator.onLine) {
-      const r = await api('auth.logout');
-      if (!r.ok && r.code === 'NETWORK_ERROR') await idb.put('iso_auth', 'kv', 'pending_logout', { token: tok, epoch: session.epoch });
-    } else {
-      await idb.put('iso_auth', 'kv', 'pending_logout', { token: tok, epoch: session.epoch });
-    }
+    const r = navigator.onLine ? await api('auth.logout') : null;
+    if (!logoutDone(r)) await noteLogout({ token: tok, epoch: session.epoch });
   }
   await clearSession();
   await clearVerifier();
   await clearUserData();
 }
 
-/** Gọi auth.logout cho phiên chờ thu hồi khi có mạng lại */
-export async function flushPendingLogout() {
+/** Máy chủ đã thu hồi phiên, hoặc phiên đã hết dùng từ trước */
+const logoutDone = (r) => !!r && (r.ok || DEAD_SESSION.includes(r.code));
+
+/** Các phiên chờ thu hồi (d4.14: danh sách; bản trước chỉ giữ một phiên, lần đăng xuất sau đè lần trước) */
+async function pendingLogouts() {
   const p = await idb.get('iso_auth', 'kv', 'pending_logout').catch(() => null);
-  if (!p || !navigator.onLine) return;
-  const r = await api('auth.logout', {}, { token: p.token, epoch: p.epoch });
-  if (r.ok || (r.code && r.code !== 'NETWORK_ERROR')) await idb.del('iso_auth', 'kv', 'pending_logout');
+  return Array.isArray(p) ? p : p && p.token ? [p] : [];
+}
+async function noteLogout({ token, epoch }) {
+  const list = (await pendingLogouts()).filter((x) => x.token !== token);
+  await idb.put('iso_auth', 'kv', 'pending_logout', [...list, { token, epoch }]).catch(() => {});
+}
+
+let flushing = null;
+/** Gọi auth.logout cho các phiên chờ thu hồi khi có mạng lại; máy chủ bận / không trả lời thì giữ lại cho lần sau */
+export function flushPendingLogout() {
+  if (!flushing) flushing = flushLogouts().finally(() => { flushing = null; });
+  return flushing;
+}
+async function flushLogouts() {
+  for (const p of await pendingLogouts()) {
+    if (!navigator.onLine) return;
+    if (!logoutDone(await api('auth.logout', {}, { token: p.token, epoch: p.epoch }))) return;
+    const left = (await pendingLogouts()).filter((x) => x.token !== p.token);
+    if (left.length) await idb.put('iso_auth', 'kv', 'pending_logout', left); else await idb.del('iso_auth', 'kv', 'pending_logout');
+  }
 }
 
 /** Xử lý AUTH_REQUIRED REVOKED/AUTH_VERSION: xóa token, verifier, cache; giữ nháp (2.5) */

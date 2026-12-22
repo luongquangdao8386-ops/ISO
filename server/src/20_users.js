@@ -50,7 +50,7 @@ function validateRole_(p, errs) {
   readRows_('Depts').forEach(function (d) { have[d.dept_code] = true; });
   var out = [];
   list.forEach(function (d) {
-    if (!have[d]) errs.push(fieldError_('dept_codes', 'DEPT_UNKNOWN'));
+    if (!own_(have, d)) errs.push(fieldError_('dept_codes', 'DEPT_UNKNOWN'));
     else if (out.indexOf(d) < 0) out.push(d);
   });
   if (p.iso_secretary !== undefined && typeof p.iso_secretary !== 'boolean') errs.push(fieldError_('iso_secretary', 'INVALID_VALUE'));
