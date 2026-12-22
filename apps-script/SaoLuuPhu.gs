@@ -8,12 +8,13 @@
  * với APP = ISO, ME, CS; rồi chép về Drive của tài khoản này, thư mục "SaoLuu_Phu". Bản chép thuộc tài khoản này nên vẫn còn
  * khi tài khoản chính bị khóa. Chỉ chép bản sao lưu đã kiểm chứng (manifest status VERIFIED); giữ KEEP_COUNT bản mới nhất mỗi
  * thư mục; tệp dữ liệu chép thêm dần (không xóa ở bản chép khi bên gốc xóa). Mỗi lần chạy tối đa ~5 phút, lần sau chạy tiếp.
+ * 1.0.1: một tệp / một bản chép lỗi không chặn các tệp, các bản còn lại; app giữ nhiều hơn KEEP_COUNT bản thì không chép rồi xóa lại bản cũ.
  *
  * Hàm chạy tay: caiDat (lần đầu: chạy thử + cài lịch hằng ngày) · chepNgay · kiemTra · danhSachNguon.
  * Không chứa email, ID hay khóa nào. Mã nguồn: repo ISO, apps-script/SaoLuuPhu.gs.
  */
 
-var MIRROR_VERSION = '1.0.0';
+var MIRROR_VERSION = '1.0.1';
 var MIRROR_ROOT_NAME = 'SaoLuu_Phu';
 var KEEP_COUNT = 12;                          // số bản sao lưu giữ lại cho mỗi thư mục nguồn
 var RUN_BUDGET_MS = 5 * 60 * 1000;            // giới hạn 6 phút của Apps Script — chừa 1 phút
@@ -90,10 +91,14 @@ function mirrorBackups_(src, destRoot, deadline, rep) {
     have[n] = f;
   });
   var list = iterToArray_(src.folder.getFolders()).filter(function (f) { return STAMP_RE.test(f.getName()); })
-    .sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+    .sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; }); // mới trước: hết giờ thì bản mới nhất đã có
   list.forEach(function (f) {
     var stamp = f.getName();
     if (have[stamp] || Date.now() > deadline) return;
+    if (Object.keys(have).filter(function (n) { return STAMP_RE.test(n) && n > stamp; }).length >= KEEP_COUNT) return; // chép về cũng bị cắt ngay
+    try { copyBackup_(src, f, stamp); } catch (e) { fail_(rep, stamp, e); }
+  });
+  function copyBackup_(src, f, stamp) {
     var man = readManifest_(f);
     if (!man || man.status !== 'VERIFIED') { rep.skipped++; return; }
     var part = dest.createFolder(stamp + PARTIAL_SUFFIX);
@@ -109,11 +114,17 @@ function mirrorBackups_(src, destRoot, deadline, rep) {
     part.setName(stamp);
     have[stamp] = part;
     rep.copied++;
-  });
+  }
   // Giữ KEEP_COUNT bản mới nhất (chỉ trong thư mục của tài khoản này)
   var names = Object.keys(have).filter(function (n) { return STAMP_RE.test(n); }).sort().reverse();
   names.slice(KEEP_COUNT).forEach(function (n) { have[n].setTrashed(true); rep.pruned++; });
   rep.latest = names[0] || '';
+}
+
+/** Ghi nhận một tệp / một bản chép lỗi rồi làm tiếp phần còn lại (giữ lý do của lỗi đầu) */
+function fail_(rep, name, e) {
+  rep.failed++;
+  if (!rep.fail_note) rep.fail_note = String(name).slice(0, 80) + ': ' + String(e && e.message || e).slice(0, 120);
 }
 
 /** Tệp dữ liệu: chép tệp chưa có (theo ID tệp gốc, ghi ở file_map.json), giữ cấu trúc thư mục con */
@@ -131,7 +142,8 @@ function mirrorData_(src, destRoot, deadline, rep) {
   var walk = function (from, to, path) {
     iterToArray_(from.getFiles()).forEach(function (file) {
       if (Date.now() > deadline || map[file.getId()]) return;
-      var c = file.makeCopy(file.getName(), to);
+      var c;
+      try { c = file.makeCopy(file.getName(), to); } catch (e) { fail_(rep, file.getName(), e); return; }
       map[file.getId()] = { id: c.getId(), name: file.getName(), path: path, at: new Date().toISOString() };
       rep.copied++;
       if (++dirty >= 20) save();
@@ -153,7 +165,7 @@ function runMirror_() {
   var root = mirrorRoot_();
   var report = { at: new Date().toISOString(), sources: [] };
   sources.forEach(function (s) {
-    var rep = { name: s.name, app: s.app, env: s.env, kind: s.kind, copied: 0, skipped: 0, pruned: 0, error: '' };
+    var rep = { name: s.name, app: s.app, env: s.env, kind: s.kind, copied: 0, skipped: 0, pruned: 0, failed: 0, error: '' };
     try {
       if (Date.now() > deadline) rep.error = 'HET_GIO';
       else if (s.kind === 'BACKUP') mirrorBackups_(s, root, deadline, rep);
@@ -178,9 +190,9 @@ function chepNgay() {
     return r;
   }
   r.sources.forEach(function (s) {
-    log_((s.error ? 'LỖI     ' : 'XONG    ') + s.name + ': ' + (s.kind === 'BACKUP'
+    log_((s.error || s.failed ? 'LỖI     ' : 'XONG    ') + s.name + ': ' + (s.kind === 'BACKUP'
       ? 'chép ' + s.copied + ' bản sao lưu mới' + (s.skipped ? ', bỏ qua ' + s.skipped + ' bản chưa kiểm chứng' : '') + (s.pruned ? ', xóa ' + s.pruned + ' bản cũ' : '') + (s.latest ? ' — mới nhất ' + s.latest : '')
-      : 'chép ' + s.copied + ' tệp mới, tổng ' + (s.total || 0) + ' tệp') + (s.error ? ' — ' + s.error : ''));
+      : 'chép ' + s.copied + ' tệp mới, tổng ' + (s.total || 0) + ' tệp') + (s.failed ? ' — ' + s.failed + (s.kind === 'BACKUP' ? ' bản' : ' tệp') + ' không chép được, lượt sau thử lại (' + s.fail_note + ')' : '') + (s.error ? ' — ' + s.error : ''));
   });
   if (r.timed_out) log_('Hết giờ của lượt này — lượt sau chép tiếp.');
   return r;
@@ -190,6 +202,8 @@ function chepNgay() {
 function kiemTra() {
   var last = PropertiesService.getScriptProperties().getProperty('LAST_RUN');
   log_('Lần chạy gần nhất: ' + (last ? JSON.parse(last).at : 'chưa chạy'));
+  var bad = {};
+  if (last) JSON.parse(last).sources.forEach(function (x) { if (x.failed || x.error) bad[x.name] = x.fail_note || x.error; });
   var root = mirrorRoot_();
   var out = [];
   findSources_().forEach(function (s) {
@@ -206,8 +220,8 @@ function kiemTra() {
     } else {
       var n = 0;
       if (dest) { var mi = dest.getFilesByName('file_map.json'); if (mi.hasNext()) { try { n = Object.keys(JSON.parse(mi.next().getBlob().getDataAsString())).length; } catch (e) { n = 0; } } }
-      out.push({ name: s.name, ok: true, files: n });
-      log_('ĐẠT      ' + s.name + ': ' + n + ' tệp đã chép');
+      out.push({ name: s.name, ok: !bad[s.name], files: n });
+      log_((bad[s.name] ? 'CẢNH BÁO ' : 'ĐẠT      ') + s.name + ': ' + n + ' tệp đã chép' + (bad[s.name] ? ' — lần chạy gần nhất có lỗi: ' + bad[s.name] : ''));
     }
   });
   if (!out.length) log_('CẢNH BÁO chưa có thư mục nguồn nào — chạy danhSachNguon để xem.');

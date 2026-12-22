@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, makeClient, uuid, APP_VERSION, OWNER_CODE, OWNER_PIN } from '../helpers.mjs';
 import { world } from '../world.mjs';
 import { bigWorld, sheetCost } from '../big.mjs';
+import { loadScript } from '../gas-mock.mjs';
 
 const ok = (r) => { assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600)); return r; };
 const errCode = (r) => (r.errors && r.errors[0] ? r.errors[0].code : r.code);
@@ -319,6 +320,78 @@ test('R1 xóa sạch đứt giữa chừng ở bất kỳ bước ghi nào: hế
     assert.equal(l.Documents, env.rows('Documents').filter((d) => d.entity_type === 'TPL').length, tag);
     assert.deepEqual(ids.filter((x) => !file(env, x).trashed), [], tag + ': tệp của dữ liệu đã xóa còn nằm lại trên Drive');
   }
+});
+
+/* ---------------- Bản sao ở tài khoản Google thứ hai (SaoLuuPhu.gs) ---------------- */
+
+const MIRROR = 'ban-sao@example.test';
+/** Thư mục chia sẻ giả của một app + script ở tài khoản thứ hai; fail(tên tệp) = true → tệp đó chép lỗi */
+function mirror(env, fail = () => false) {
+  const blob = (name, text = name) => env.g.Utilities.newBlob(text, 'application/json', name);
+  env.drive._afterCopy = (srcId, newId) => { if (fail(file(env, srcId))) { env.drive._files.delete(newId); throw new Error('Service error: Drive'); } };
+  const back = env.drive.createFolder('CS_Backups'), data = env.drive.createFolder('CS_Data');
+  [back, data].forEach((f) => f.addViewer(MIRROR));
+  const m = loadScript(env, 'apps-script/SaoLuuPhu.gs', { user: MIRROR });
+  const dest = (name) => {
+    const all = [...env.drive._folders.values()].filter((f) => !f.trashed), root = all.find((f) => f.name === 'SaoLuu_Phu');
+    const top = all.find((f) => f.parent === root.id && f.name === name);
+    return { folders: all.filter((f) => f.parent === top.id).map((f) => f.name).sort(), files: [...env.drive._files.values()].filter((f) => f.parent === top.id && !f.trashed && f.name !== 'file_map.json').map((f) => f.name).sort() };
+  };
+  return { m, dest, addData: (n) => data.createFile(blob(n)),
+    addBackup: (stamp) => { const f = back.createFolder(stamp); f.createFile(blob('manifest.json', JSON.stringify({ status: 'VERIFIED', app_id: 'CS' }))); f.createFile(blob('CS_NghiepVu_' + stamp)); },
+    run: () => Object.fromEntries(m.run('chepNgay').sources.map((x) => [x.name, x])) };
+}
+
+test('S8 bản sao tài khoản thứ hai: một tệp không chép được (Drive từ chối) thì các tệp sau vẫn được chép, hôm sau không chép trùng, kiểm tra báo có tệp lỗi', () => {
+  const { env } = admin();
+  let broken = true;
+  const x = mirror(env, (f) => broken && f.name === 'anh-03.jpg');
+  for (let i = 1; i <= 8; i++) x.addData(`anh-0${i}.jpg`);
+  const want = [1, 2, 4, 5, 6, 7, 8].map((i) => `anh-0${i}.jpg`);
+  let r = x.run().CS_Data;
+  assert.deepEqual(x.dest('CS_Data').files, want);
+  assert.equal(r.copied, 7);
+  assert.equal(r.failed, 1);
+  r = x.run().CS_Data;
+  assert.equal(r.copied, 0);
+  assert.deepEqual(x.dest('CS_Data').files, want, 'không chép trùng');
+  assert.match(x.m.logs.join('\n'), /LỖI +CS_Data.*1 tệp/);
+  x.m.logs.length = 0;
+  x.m.run('kiemTra');
+  assert.match(x.m.logs.join('\n'), /CẢNH BÁO CS_Data/);
+  broken = false;
+  assert.equal(x.run().CS_Data.copied, 1);
+  assert.equal(x.dest('CS_Data').files.length, 8);
+});
+
+test('S9 bản sao tài khoản thứ hai: app giữ nhiều hơn 12 bản thì chỉ chép 12 bản mới nhất, mới trước; không chép rồi xóa lại bản cũ mỗi ngày', () => {
+  const { env } = admin();
+  const x = mirror(env);
+  const stamps = Array.from({ length: 20 }, (_, i) => `2026-${String(1 + Math.floor(i / 2)).padStart(2, '0')}-${i % 2 ? '20' : '06'}_0100`);
+  stamps.forEach((s) => x.addBackup(s));
+  let r = x.run().CS_Backups;
+  assert.equal(r.copied, 12);
+  assert.equal(r.pruned, 0);
+  assert.equal(r.latest, stamps[19]);
+  assert.deepEqual(x.dest('CS_Backups').folders, stamps.slice(8));
+  r = x.run().CS_Backups;
+  assert.equal(r.copied, 0);
+  assert.equal(r.pruned, 0);
+  x.addBackup('2026-11-06_0100');
+  r = x.run().CS_Backups;
+  assert.equal(r.copied, 1);
+  assert.equal(r.pruned, 1);
+  assert.deepEqual(x.dest('CS_Backups').folders, [...stamps.slice(9), '2026-11-06_0100']);
+});
+
+test('S10 bản sao tài khoản thứ hai: một bản sao lưu cũ chép lỗi không chặn các bản mới hơn', () => {
+  const { env } = admin();
+  const x = mirror(env, (f) => f.name === 'CS_NghiepVu_2026-11-01_0100');
+  ['2026-11-01_0100', '2026-11-08_0100', '2026-11-15_0100'].forEach((s) => x.addBackup(s));
+  const r = x.run().CS_Backups;
+  assert.deepEqual(x.dest('CS_Backups').folders.filter((n) => !/_dang_chep$/.test(n)), ['2026-11-08_0100', '2026-11-15_0100']);
+  assert.equal(r.failed, 1);
+  assert.equal(r.latest, '2026-11-15_0100');
 });
 
 /* ---------------- Tốc độ khi nhiều dữ liệu, dọn nhật ký kỹ thuật ---------------- */
