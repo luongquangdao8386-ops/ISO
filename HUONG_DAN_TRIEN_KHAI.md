@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.14 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.15 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -159,15 +159,17 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
 
-## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.14) — dán Code.gs, không cần migrateSchema
+## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.15) — dán Code.gs, không cần migrateSchema
 
 Chỉ sửa lỗi, không thêm chức năng, không đổi bố cục. Chi tiết từng lỗi: `LO_TRINH_RA_SOAT.md`. **Chưa phát hành** (chờ câu "phát hành ISO").
 
 **Anh phải làm (sau khi Claude đã phát hành):**
 1. <https://script.google.com> → `ISO_MayChu_THAT` → `Code.gs` → Ctrl+A → xóa → mở
    `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/Code.gs` → Ctrl+A → Ctrl+C → dán → **Lưu**.
-2. **Triển khai → Quản lý các bản triển khai** → bút chì → **Phiên bản mới** → Mô tả `d4.14 ra soat loi` → **Triển khai**.
-3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.14`.
+2. **Triển khai → Quản lý các bản triển khai** → bút chì → **Phiên bản mới** → Mô tả `d4.15 ra soat loi` → **Triển khai**.
+3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.15`.
+4. Chỉ khi đã cài **SaoLuu_Phu** ở tài khoản Google thứ hai: mở dự án đó → `Code.gs` → Ctrl+A → xóa → dán lại nội dung
+   `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/SaoLuuPhu.gs` → **Lưu**. Không phải chạy lại `caiDat`.
 
 **Đã sửa ở 4.9 (lưu dữ liệu, đồng bộ, mất mạng, ghi trùng):**
 - Máy chủ Google đứt giữa lúc lưu: gửi lại là ghi nốt, không báo "đã lưu" mà mất dữ liệu, không trùng mã hồ sơ, máy khác vẫn nhận được.
@@ -208,6 +210,15 @@ Chỉ sửa lỗi, không thêm chức năng, không đổi bố cục. Chi ti�
 - Đổi PIN, cấp PIN tạm, đăng xuất lúc sóng yếu: app tự gửi lại, báo rõ kết quả. Cấp PIN tạm mà không thấy PIN thì bấm cấp lại.
 - Máy dùng chung: người sau không thấy dữ liệu, không dùng được PIN ngoại tuyến của người trước.
 - Gửi thử Gmail lúc sóng yếu chỉ ra một thư. Thứ Hai máy chủ lỗi thì thư tóm tắt tuần gửi bù hôm sau.
+
+**Đã sửa ở 4.15 (sao lưu, khôi phục, xóa sạch, tốc độ):**
+- Lấy lại dữ liệu từ bản sao lưu ngay trong tài khoản chính: hàm `adminRestoreBackup` (Phần I.6).
+- Sao lưu ngay không bị mất khi đổi lịch sao lưu; bước dọn bản cũ lỗi không làm hỏng kết quả sao lưu.
+- Màn Sao lưu đang chờ: email đang gõ không mất, máy chủ bận thì tự hỏi lại.
+- Nhật ký thao tác, đồng bộ, Trạng thái hệ thống, Xóa sạch đọc ít dữ liệu hơn nên không chậm dần theo số hồ sơ.
+- Nhật ký đăng nhập, phiên cũ, thao tác đã xong được dọn mỗi ngày một lần, theo số ngày trong Cấu hình (mặc định 90). Nhật ký thao tác không bị dọn.
+- Bản sao ở tài khoản thứ hai: một tệp lỗi không chặn các tệp còn lại.
+- Phiên bản app tối thiểu nhận đúng số bản (vd `1.0.0-d4.15`), không cho đặt cao hơn bản máy chủ.
 
 ## CẬP NHẬT LÊN BẢN 4.8 (1.0.0-d4.8, Đã làm / Chưa làm, hồ sơ giấy) — dán Code.gs, không cần migrateSchema
 
@@ -1329,6 +1340,19 @@ Bản chép ở tài khoản thứ hai chứa dữ liệu tới lần sao lưu h
 
 M&E và Checksheet khôi phục theo cùng cách (làm trong cuộc trò chuyện của từng app).
 
+### I.6 — Lấy lại dữ liệu từ bản sao lưu, tài khoản chính vẫn dùng được
+
+Dùng khi xóa sạch nhầm, nhập Excel hỏng cả danh mục, hoặc bảng tính dữ liệu bị xóa. Mọi thứ ghi **sau** lần sao lưu đó sẽ mất.
+
+1. <https://script.google.com> → `ISO_MayChu_THAT` → chọn hàm **`adminRestoreBackup`** → **Chạy**. Lần này chưa đổi gì, chỉ in danh sách
+   bản sao lưu đã kiểm chứng (vd `2026-12-20_0200 · … biểu, … hồ sơ`).
+2. **Cài đặt dự án → Thuộc tính tập lệnh → Thêm thuộc tính**: tên `RESTORE_REF`, giá trị là tên bản muốn lấy lại → **Lưu**.
+3. Chạy lại **`adminRestoreBackup`**, chờ nhật ký báo xong. App ở chế độ bảo trì trong lúc này rồi tự mở lại.
+4. Mọi người đăng nhập lại bằng PIN lúc sao lưu. Hồ sơ chưa gửi trên điện thoại nằm ở **Nháp thế hệ dữ liệu cũ**, không tự gửi.
+
+Bảng tính đang dùng trước đó chỉ bị đổi tên thêm `(thay …)`, không xóa; bản sao lưu cũng còn nguyên. Báo `Chưa khôi phục: dữ liệu đang dùng không đổi`
+thì app vẫn chạy như cũ, gửi nhật ký cho Claude.
+
 ## Phần THẬT
 
 Đã chốt 11/11/2026: phát hành THẬT ngay ở phiên 1a, không qua THỬ — làm theo phần **BẮT ĐẦU Ở ĐÂY** ở đầu tài liệu. Toàn bộ Đợt 1
@@ -1398,6 +1422,8 @@ Sổ dừng máy BM-CĐ-04-03 còn thiếu cột **ca** và **phản hồi** (ng
 | `adminResetOwnerPin` | Owner quên PIN: đặt `OWNER_RESET_TEMP_PIN` (6 số) rồi chạy |
 | `migrateSchema` | Bản mới thêm sheet/cột (bản 1b: sheet `Versions`; 1c: sheet `Records`; 1d không cần; 2a: sheet `Evidence`; 2b: cột email đã xác nhận, loại nhắc; 2c: sheet `ReportRuns` + quyền Google Docs; … 4c: sheet `MgmtReviews`) |
 | `adminNoiLaiTep` | Khôi phục từ bản chép ở tài khoản thứ hai: nối lại ID tệp theo `file_map.json` (Phần I.5) |
+| `adminRestoreBackup` | Lấy lại dữ liệu từ một bản sao lưu (Phần I.6); chưa đặt `RESTORE_REF` thì chỉ in danh sách bản |
+| `adminCleanupNow` | Dọn ngay nhật ký đăng nhập, phiên, thao tác đã xong quá hạn (bình thường tự dọn mỗi ngày) |
 | `healthCheck` | Xem nhanh tình trạng máy chủ |
 | `installTriggers` | Trigger bị xóa nhầm; bản 2a: cấp quyền gọi ra ngoài + cài `syncEvidenceHourly`; bản 2b: cài `sendDueMail` (4 trigger) |
 | `adminSendMailNow` | Gmail đang bật: xếp hàng và gửi ngay như lần gửi hằng ngày (không gửi trùng), in kết quả + hạn mức Gmail còn lại |

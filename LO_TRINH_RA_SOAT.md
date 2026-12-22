@@ -17,7 +17,7 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Xong | Bản 1.0.0-d4.12: 1 test máy chủ, 11 test giao diện mới (audit4) |
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Xong | Bản 1.0.0-d4.13: 9 test máy chủ, 7 test giao diện mới (audit5) |
 | 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Xong | Bản 1.0.0-d4.14: 9 test máy chủ, 18 test giao diện mới (audit6) |
-| 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Đang làm | |
+| 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Xong | Bản 1.0.0-d4.15: 20 test máy chủ, 6 test giao diện mới (audit7) |
 
 ## Tệp của từng phiên
 1. **Lưu và đồng bộ** — máy chủ `00 01 02 03 04 05 08 09 12 13`; app `core sync app main router form media files dict`, `pages/drafts`, `sw.js`, `index.html`, `config.js`.
@@ -91,7 +91,6 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | Phiếu, sổ sản phẩm không phù hợp in mã phiếu khắc phục đã hủy như còn hiệu lực | N1 |
 
 Tệp mới `js/keep.js` giữ chữ gõ dở của hộp thoại trong bộ nhớ trang (30 phút, theo người dùng, không giữ hộp có ô PIN).
-Biết mà chưa sửa: biểu đã đặt Không áp dụng, sửa thông tin biểu thì hạn thu hồi bản in tính lại từ ngày sửa (cần thêm cột ngày đặt ✕); bấm quay lại khi khung quét tem đang mở thì khung còn nằm trên màn mới (như M&E).
 
 ### Phiên 5 (d4.13) — test `tests/server/audit5.test.mjs` (I…), `tests/ui/audit5.test.mjs` (D…)
 | Lỗi | Test |
@@ -132,9 +131,45 @@ Phần giả lập Google Docs (`tests/gas-mock.mjs`) chép từ kho ME: đoạn
 
 Đã kiểm, không có lỗi: bảng quyền mọi thao tác × mọi cấp, phiên PIN tạm (U1, U2); khóa, hạ cấp, đổi bộ phận có hiệu lực ngay (U5); đếm sai PIN, mã nhập lại PIN, token bị sửa (U6);
 chữ có mã HTML ở mọi màn (T16). `routes(w)` trong `tests/world.mjs` là danh sách mọi màn, dùng chung cho test và `tools/review/clickall.mjs`.
-Thao tác mới phải thêm vào `requests(w)` của `tests/server/audit6.test.mjs`.
+Thao tác mới phải thêm vào `requests(w)` của `tests/world.mjs`.
+
+### Phiên 7 (d4.15) — test `tests/server/audit7.test.mjs` (S, K, R, P…), `tests/ui/audit7.test.mjs` (V…)
+| Lỗi | Test |
+| --- | --- |
+| Có sao lưu mà không có cách lấy lại ngay trong tài khoản chính. Thêm hàm chạy tay `adminRestoreBackup` (như M&E, Checksheet), thử đủ các tình huống hỏng | K1–K5 |
+| Khôi phục xong, người đăng nhập sau lúc sao lưu chỉ thấy "hết phiên" thay vì báo dữ liệu đã đặt lại | K1, V2 |
+| Bấm Sao lưu ngay rồi đổi thứ / giờ sao lưu, hoặc chạy `installTriggers`: lần sao lưu đang chờ bị xóa. Trigger bị mất thì báo "đang chờ" mãi | S1, S2 |
+| Sao lưu lỗi ở bước dọn bản cũ hoặc ghi trạng thái: mất lượt chạy lại, kết quả sai | S4 |
+| Dọn bản sao lưu cũ có thể bỏ vào thùng rác chính tệp máy chủ đang dùng (sau khi khôi phục tay) | S5 |
+| Phiên bản app tối thiểu không nhận số bản dạng `1.0.0-d4.10`; đặt cao hơn bản máy chủ thì mọi máy, kể cả Quản trị, bị chặn | S6 |
+| Nhật ký cấp lại PIN ghi luôn 72 giờ dù Cấu hình đặt khác | S7 |
+| Xóa sạch đứt giữa chừng: tệp cũ bị bỏ quên trên Drive | R1 |
+| Bản sao ở tài khoản thứ hai: một tệp lỗi chặn mọi tệp sau nó và chép trùng mỗi ngày; app giữ hơn 12 bản thì ngày nào cũng chép rồi xóa lại bản cũ | S8, S9, S10 |
+| Cài đặt "Số ngày giữ nhật ký đăng nhập" không có tác dụng: nhật ký đăng nhập, phiên cũ, thao tác đã xong lớn mãi | P4 |
+| Nhiều dữ liệu thì chậm: Nhật ký thao tác, Nhật ký của tôi, đồng bộ, Trạng thái hệ thống, Xóa sạch, Tình trạng hồ sơ đều đọc cả bảng | P1, P2, P3 |
+| Màn Sao lưu tự vẽ lại mỗi 5 giây khi đang chờ: mất email đang gõ; máy chủ bận thì đứng ở dòng báo lỗi | V5, V6 |
+
+Đã kiểm, không có lỗi: có người ghi trong lúc sao lưu (S3); khôi phục khi điện thoại còn hồ sơ chưa gửi: nằm ở Nháp thế hệ dữ liệu cũ, không tự gửi (V1);
+xóa sạch mà mất phản hồi (V3); xóa sạch dừng khi sao lưu trước đó hỏng, chưa xóa gì (V4). Xóa sạch, khôi phục chỉ chạy trên máy chủ giả lập.
+
+Thời gian ước lượng với dữ liệu cỡ 2 năm (11.000 hồ sơ, 16.000 tệp, 44.000 dòng nhật ký; tính từ số lượt gọi và số ô đọc, chưa đo trên máy chủ thật):
+
+| Thao tác | Trước | Sau |
+| --- | --- | --- |
+| Xem Nhật ký thao tác | 7,5 giây | 0,3 giây |
+| Nhật ký của tôi | 13,9 giây | 2,1 giây |
+| Mở màn Xóa sạch | 26 giây | 7 giây |
+| Trạng thái hệ thống | 13 giây | 8 giây |
+| Màn Gmail nhắc hạn (máy chủ vừa khởi động) | 7,7 giây | 5,1 giây |
+
+## Biết mà chưa sửa
+- Biểu đã đặt Không áp dụng mà sửa thông tin biểu: hạn thu hồi bản in tính lại từ ngày sửa (cần thêm cột ngày đặt ✕).
+- Bấm quay lại khi khung quét tem đang mở: khung còn nằm trên màn mới (như M&E).
+- Google dừng máy chủ giữa lúc Xóa sạch (quá 6 phút): app nằm ở chế độ bảo trì, phải chạy `adminMaintenanceOff` rồi xóa sạch lại.
+- Gọi máy chủ sửa biểu với người phụ trách không tồn tại vẫn được nhận (trong app không chọn được như vậy).
 
 ## Chờ anh quyết
+Không có việc nào phải đổi cách dùng app.
 
 ## Ghi chú cho phiên sau
 - Sửa tệp trong `js/` xong phải `npm run build` rồi mới chạy `sw.test` (mã băm tệp nằm trong `sw.js`). Tệp js mới phải có trong `sw.js FILES`.
@@ -143,4 +178,6 @@ Thao tác mới phải thêm vào `requests(w)` của `tests/server/audit6.test.
   `ISO_MUT=<tệp>` gửi dữ liệu hỏng (`ISO_MUT_LONG=60000` thêm chữ dài). Riêng `audit1.test.mjs` cố ý làm hỏng hàm nên có dòng "Service Spreadsheets failed".
 - Dữ liệu giả đủ mọi loại hồ sơ, mọi trạng thái, 6 vai trò: `tests/world.mjs` (`world()`, `WHO`). Hai công cụ dùng nó: `ROUNDS=150 SEED=1 node tools/review/fuzz.mjs <kết quả.json>`
   (dữ liệu lỗi vào mọi thao tác, phải 0 INTERNAL_ERROR); `CLICK=1 WHO=SX3 DEV=web node tools/review/clickall.mjs <kết quả.json>` (mở mọi màn, bấm mọi nút theo vai trò).
+- Đo tốc độ khi nhiều dữ liệu: `TOP=30 node tools/review/bigdata.mjs <kết quả.json>` (chỉ vài thao tác: `ONLY=audit.view,sync.changes`). Dữ liệu lớn cho test: `tests/big.mjs`.
+  Bảng Records, Documents, AuditLogs, Operations lớn dần: chỉ đọc cột cần (`readCols_`), dòng cần (`readRowsWhere_`, `readRowsByNums_`), không `readRows_` cả bảng.
 - Test giao diện: `openApp({fault})` trả `'AS_GET'` (mất trước khi tới máy chủ) hoặc `'EXEC_THEN_AS_GET'` (máy chủ đã ghi, mất phản hồi).
