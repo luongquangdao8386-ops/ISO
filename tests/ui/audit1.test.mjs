@@ -369,7 +369,7 @@ test('B13 mất mạng giữa lúc gửi rồi mở lại app: hồ sơ đang g�
 });
 
 /* ---- Bản mới của app (Service Worker thật) ---- */
-const OLD = '1.0.0-d4.1';
+const OLD = '1.0.0-d0.9'; // không được là đoạn đầu của bản đang có (d4.1 nằm trong d4.10)
 const withRelease = (fn) => async () => {
   const s = seeded();
   const cur = s.env.g.SERVER_VERSION;

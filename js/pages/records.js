@@ -294,10 +294,15 @@ function suggestPeriod(s, t) {
   return cur.key;
 }
 
-/** Khoảng ngày gợi ý cho biểu hằng ngày/tuần: từ ngày sau lần nộp gần nhất (trong 62 ngày) hoặc đầu tháng, tới hôm nay */
+/**
+ * Khoảng ngày gợi ý cho biểu hằng ngày/tuần: từ ngày sau lần nộp gần nhất (trong 62 ngày, tính cả hồ sơ chờ gửi) hoặc đầu tháng, tới
+ * hôm nay; đã có tới hôm nay thì chỉ hôm nay
+ */
 function suggestRange(s, t) {
+  const last = s.cells.reduce((d, c) => ((c.st === 'OK' || c.st === 'PEND') && c.to > d ? c.to : d), s.last_date || '');
+  if (last >= t) return { from: t, to: t };
   let from = t.slice(0, 8) + '01';
-  if (s.last_date && daysBetween(s.last_date, t) <= 62 && s.last_date < t) from = addDays(s.last_date, 1);
+  if (last && daysBetween(last, t) <= 62) from = addDays(last, 1);
   if (s.start && from < s.start && s.start <= t) from = s.start;
   return { from, to: t };
 }

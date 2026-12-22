@@ -165,3 +165,26 @@ test('B5 chọn 6 tệp rồi chụp thêm ngay khi app còn đang xử lý: ch�
   assert.equal(early.n, 7);
   assert.equal(early.bad, 0, 'nút Lưu bật khi còn ảnh đang xử lý');
 }));
+
+test('B6 gợi ý khoảng ngày: tính cả hồ sơ đang chờ gửi; đã nộp tới hôm nay thì chỉ gợi ý hôm nay, không quay về đầu tháng', () => openWith(async ({ app, env, page }) => {
+  const id = itemOf(env, 'BM-SX-02-01').item_id;
+  const range = async () => {
+    await go(page, '#/');
+    await page.waitForSelector('.home');
+    await go(page, '#/record/new?item=' + id);
+    await page.waitForSelector('#f-from');
+    return [await page.inputValue('#f-from'), await page.inputValue('#f-to')];
+  };
+  const queue = (from, to) => page.evaluate(async ({ id, from, to }) => {
+    const S = await import('./js/sync.js');
+    const r = crypto.randomUUID();
+    await S.enqueue('record.submit', { record_id: r, item_id: id, period_from: from, period_to: to, record_date: '', pages: 1, note: 'thử' }, { entity_type: 'RECORD', entity_id: r });
+    (await import('./js/data.js')).invalidateRecordStatus();
+  }, { id, from, to });
+  await range(); // tải mã màn trước khi mất mạng
+  await app.offline(true);
+  await queue('2026-11-01', '2026-11-08');
+  assert.deepEqual(await range(), ['2026-11-09', '2026-11-11']);
+  await queue('2026-11-09', '2026-11-11');
+  assert.deepEqual(await range(), ['2026-11-11', '2026-11-11']);
+}));

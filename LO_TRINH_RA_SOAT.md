@@ -13,8 +13,8 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | Mốc | Chạy toàn bộ test trên d4.8 | Xong | 121/121 máy chủ, 58/58 giao diện |
 | 1 | Lưu dữ liệu, đồng bộ, mất mạng, ghi trùng | Xong | Bản 1.0.0-d4.9: 25 test máy chủ, 19 test giao diện mới (audit1) |
 | 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Xong | Bản 1.0.0-d4.10: 13 test máy chủ, 9 test giao diện mới (audit2) |
-| 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Đang làm | |
-| 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Chưa | |
+| 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Xong | Bản 1.0.0-d4.11: 2 test máy chủ, 8 test giao diện mới (audit3) |
+| 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Đang làm | |
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Chưa | |
 | 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Chưa | |
 | 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Chưa | |
@@ -66,6 +66,19 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | Chữ đang sửa ở phiên bản mất khi tải tệp; Gửi duyệt, Ban hành không lưu chữ vừa sửa | B4 |
 | Bỏ lọc Danh mục còn sót bộ lọc điều khoản; Kho tệp mẫu báo lỗi cũ, bấm lại thành hai tệp | B5–B7 |
 | Yêu cầu đồng bộ với số dòng lạ gây lỗi máy chủ | F2 |
+
+### Phiên 3 (d4.11) — test `tests/server/audit3.test.mjs` (P…), `tests/ui/audit3.test.mjs` (B…)
+| Lỗi | Test |
+| --- | --- |
+| App để mở qua nửa đêm: bảng kỳ, đầu cột, số quá hạn ở Trang chủ vẫn là của hôm qua | B1, B1b, B1c |
+| Xoay iPad hoặc kéo cửa sổ khi đang ghi hồ sơ: mất ảnh, ghi chú | B2 |
+| Nộp lại hồ sơ khi phát sinh bị trả: ngày cũ thành ngày hôm nay | B3 |
+| Màn Kết nối: lưu app này thì xóa link, mã đang gõ của app kia | B4 |
+| Chọn thêm ảnh khi lượt trước đang xử lý: mất trang; bấm Lưu khi ảnh chưa xong thì thiếu ảnh | B5 |
+| Gợi ý khoảng ngày nộp bỏ qua hồ sơ đang chờ gửi, gợi ý lại ngày đã nộp | B6 |
+| Hồ sơ phủ tới cuối tháng: "gần nhất" hiện ngày chưa tới | P2 |
+
+Đã so tình trạng kỳ giữa máy chủ và app trên khoảng 900 ngày ngẫu nhiên (P1): khớp hết. Cửa đọc M&E, Checksheet: không thấy lỗi.
 
 ## Chờ anh quyết
 

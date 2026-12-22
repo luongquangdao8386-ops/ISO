@@ -119,7 +119,12 @@ function itemRecordStatus_(it, recs, today, grace, startSetting, n, evs, srcs) {
   var ci = recordCountInfo_(it, startSetting, today, srcs);
   var type = ci.type, counted = ci.counted, start = ci.start;
   var last = '', cnt = recs.length;
-  recs.forEach(function (r) { var d = String(r.period_to || r.record_date || ''); if (d > last) last = d; });
+  recs.forEach(function (r) {
+    // Cuối kỳ nếu kỳ đã qua, kỳ chưa hết thì ngày ghi (d4.11: "gần nhất" không hiện ngày chưa tới) — như recLastDay() của js/periods.js
+    var to = String(r.period_to || '');
+    var d = to && to <= today ? to : String(r.record_date || to);
+    if (d > last) last = d;
+  });
   evs.forEach(function (e) { var d = String(e.last_date || ''); if (d > last) last = d; cnt += Number(e.count) || 0; });
   var out = { type: type, counted: counted, reason: ci.reason, start: start, src: ci.src, cells: [], due_key: '', due_st: '', overdue: false, late_n: 0, last_date: last, count: cnt };
   if (type === 'EVENT') return out;

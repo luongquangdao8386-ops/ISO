@@ -116,6 +116,12 @@ export function recordsStart(it, startSetting) {
 /** Hồ sơ (khoảng [period_from, period_to]) có phủ kỳ p không: giao nhau là có */
 export function covers(r, p) { return String(r.period_from) <= p.to && String(r.period_to) >= p.from; }
 
+/** Ngày "gần nhất" của một hồ sơ: cuối kỳ nếu kỳ đã qua, kỳ chưa hết thì ngày ghi (d4.11: không hiện ngày chưa tới) */
+export function recLastDay(r, today) {
+  const to = String(r.period_to || '');
+  return to && to <= today ? to : String(r.record_date || to);
+}
+
 /**
  * Biểu có tính hồ sơ không (như recordCountInfo_ của máy chủ): {type, counted, reason, start, src}; reason NOT_ISSUED | FROM_APP | NO_START.
  * src: app đã nối cung cấp ngày có hồ sơ cho biểu — khi đó ngày bắt đầu tính không sớm hơn evidenceFrom (cần `today`).
@@ -161,7 +167,7 @@ export function itemRecordStatus(it, recs, { today, grace = 3, startSetting = ''
   const { type, counted, reason, start, src } = countInfo(it, startSetting, { today, sources });
   const evs = evidence.filter((e) => Number(e.count) > 0);
   let last = '', evN = 0;
-  for (const r of recs) { const d = String(r.period_to || r.record_date || ''); if (d > last) last = d; }
+  for (const r of recs) { const d = recLastDay(r, today); if (d > last) last = d; }
   for (const e of evs) { const d = String(e.last_date || ''); if (d > last) last = d; evN += Number(e.count) || 0; }
   const out = { type, counted, reason, start, src, cells: [], due_key: '', due_st: '', overdue: false, late_n: 0, last_date: last, count: recs.length + evN, ev_n: evN, pend_n: pending.length };
   if (type === 'EVENT') return out;
