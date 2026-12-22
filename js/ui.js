@@ -1,5 +1,6 @@
 // Giao diện dùng chung và các màn đăng nhập (CM-01/WEB-CM-01), đổi PIN, mở khóa ngoại tuyến
 import { bi, biText, esc, L, execUrl, EXEC_FIXED, isValidExecUrl, ls, resMsg, session, NS } from './core.js';
+import { dialogMemory } from './keep.js';
 import { login, changePin, offlineUnlock, getVerifier, pinWeakReason, isSharedDevice, isIosSafariTab } from './auth.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -202,8 +203,10 @@ export function toast(html, kind = '') {
 /**
  * Hộp thoại. actions: [{label, kind, value | read(wrap)}]. onOpen(wrap): gắn sự kiện sau khi hiện.
  * keepOpen(wrap): với nút có read — trả false thì giữ hộp thoại (vd lỗi khi lưu), true thì đóng.
+ * Không có keepOpen: hộp thoại đóng rồi mới ghi; ghi chưa được (mất sóng, bỏ nhập PIN…) thì mở lại còn nguyên chữ đã gõ (keep.js, d4.12).
  */
 export function dialog({ title, body = '', actions = [], onOpen = null, keepOpen = null, wide = false }) {
+  const mem = keepOpen ? null : dialogMemory(title, body);
   return new Promise((resolve) => {
     const wrap = h(`<div class="modal" role="dialog" aria-modal="true"><div class="modal-card${wide ? ' wide' : ''}">
       <h2>${title}</h2><div class="modal-body">${body}</div><div class="modal-actions"></div></div></div>`);
@@ -219,6 +222,7 @@ export function dialog({ title, body = '', actions = [], onOpen = null, keepOpen
           try { ok = await keepOpen(wrap); } finally { b.disabled = false; b.classList.remove('busy'); }
           if (!ok) return;
         }
+        if (mem && a.read) mem.sent(wrap); else if (mem && (a.value === null || a.value === false)) mem.dropped();
         wrap.remove();
         resolve(v);
       });
@@ -226,6 +230,7 @@ export function dialog({ title, body = '', actions = [], onOpen = null, keepOpen
     });
     document.body.appendChild(wrap);
     if (onOpen) onOpen(wrap);
+    if (mem) mem.opened(wrap);
     const first = $('input:not([type=checkbox]):not([type=hidden]), textarea', wrap) || $('.btn', wrap);
     if (first) first.focus();
   });

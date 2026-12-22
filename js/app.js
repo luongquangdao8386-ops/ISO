@@ -8,6 +8,7 @@ import { toast, dialog, reloadFreshHtml, wireReloadFresh, resetListChunks } from
 import { openScanner, parseScan, resolveScan, qrStateText } from './scan.js';
 import { pendingFor } from './pending.js';
 import { syncBg } from './bg.js';
+import { typed, isTyped, retype } from './keep.js';
 
 export const app = {
   shell: null,
@@ -274,7 +275,6 @@ async function sendMineInBackground() {
 const VIEW_PAGE = /^\/(menu|catalog|coverage|item\/(?!new)[^/]+|versions|records|record\/(?!new)[^/]+|requests|request\/(?!new)[^/]+|dist|templates|ready|capa|capa\/(?!new)[^/]+|ncr|ncr\/(?!new)[^/]+|audits|audit\/(?!new)[^/]+|mreview|mreview\/(?!new)[^/]+|account(\/drafts)?)?$/; // không có /links (đang nhập link, mã)
 export function refreshAfterSend(r) {
   if (!app.shell) return;
-  const path = currentPath();
   if (!r || !(r.committed || r.applied)) return;
   redrawView();
 }
@@ -283,9 +283,41 @@ function redrawView() {
   if (!app.shell || !VIEW_PAGE.test(currentPath()) || document.querySelector('.modal')) return false;
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('.view')) return false;
+  const form = document.querySelector('.view form');
+  if (form && isTyped(form)) return false; // màn xem có ô sửa (phiếu đề nghị): đang sửa dở (d4.12)
   refresh();
   return true;
 }
+
+/**
+ * Lưu bị từ chối vì người khác vừa sửa cùng hồ sơ (d4.12): tải bản mới, vẽ lại màn theo bản mới; màn sửa thì điền lại đúng các ô vừa gõ để bấm
+ * Lưu là được. Trước đây chỉ báo lỗi, màn giữ bản cũ nên bấm Lưu mãi không được, muốn thoát phải bỏ hết chữ đã gõ.
+ */
+window.addEventListener('iso:stale', async () => {
+  const view = document.querySelector('.view > .view-page');
+  const form = view && view.querySelector('form');
+  await afterCommit().catch(() => {});
+  if (!view || !view.isConnected) return; // đã sang màn khác
+  if (document.querySelector('.modal')) { toast(bi('conflict.reopen'), 'err'); return; }
+  toast(bi('conflict.reloaded'), 'err');
+  if (form && form.isConnected) {
+    let mine = typed(form);
+    const mo = new MutationObserver(() => {
+      const f = view.querySelector('form');
+      if (!f || f === form) return;
+      mo.disconnect();
+      if (!mine.size) return;
+      const both = retype(f, mine);
+      if (both) f.insertAdjacentHTML('afterbegin', `<p class="banner warn">${bi('conflict.both')}</p>`);
+      toast(bi('conflict.kept'), both ? 'err' : 'ok');
+    });
+    mo.observe(view, { childList: true });
+    setTimeout(() => mo.disconnect(), 10000);
+    const more = () => { if (form.isConnected) mine = typed(form); }; // gõ thêm trong lúc màn đang vẽ lại
+    form.addEventListener('input', more); form.addEventListener('change', more);
+  }
+  refresh(view);
+});
 
 // Đổi giữa bố cục iPhone và web khi xoay máy / kéo cửa sổ: vẽ lại màn xem. Màn đang nhập giữ nguyên (trước d4.11 mất ảnh, chữ vừa ghi)
 window.addEventListener('resize', () => {

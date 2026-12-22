@@ -5,6 +5,7 @@ import { sameSig, LONG_TEXT } from './sync-rules.js';
 import { isWide } from './shell.js';
 import { $, $$, toast, askPin } from './ui.js';
 import { reauth } from './auth.js';
+import { dialogWrite, markChips } from './keep.js';
 
 /* ---------------- Ô nhập ---------------- */
 
@@ -114,6 +115,7 @@ export function bilingualInputs(base, rec, { required = true, labelKey = 'field.
 
 /** Gắn hành vi cho ô ngày, ô số, chữ hoa */
 export function wireForm(root) {
+  markChips(root);
   $$('input[data-date="native"]', root).forEach((i) => i.addEventListener('change', () => { const s = i.parentElement.querySelector('.date-show'); if (s) s.textContent = fmtDate(i.value); }));
   $$('input[data-date="text"]', root).forEach((i) => {
     i.addEventListener('blur', () => { const iso = parseDmy(i.value); if (iso) i.value = fmtDate(iso); });
@@ -279,6 +281,7 @@ async function forgetSent(action, target) {
 export async function writeOnline(action, payload, opts = {}) {
   const expected_version = opts.expected_version || 0;
   const target = opts.target || '';
+  const settled = dialogWrite();
   const old = await sentBefore(action, payload, expected_version);
   const operation_id = old ? old.operation_id : uuid();
   if (old) restore(payload, old.payload); else await noteSent(action, payload, expected_version, operation_id, target);
@@ -286,8 +289,13 @@ export async function writeOnline(action, payload, opts = {}) {
   r.operation_id = operation_id;
   if (r.ok || !(UNSURE.has(r.code) || r.code === 'SERVER_BUSY' || r.code === 'NETWORK_ERROR')) await forgetSent(action, target);
   if (r.ok) settleIds(payload);
+  settled(r.ok);
   return r;
 }
+
+/** Lưu từ hộp thoại chưa được mà bấm lại là có thể được: mở lại hộp thoại với chữ đã gõ. Đã sang màn khác thì thôi (chữ vẫn giữ ở keep.js) */
+const AGAIN = new Set(['VALIDATION_ERROR', 'NETWORK_ERROR', 'UNKNOWN_RESULT', 'SERVER_BUSY', 'INTERNAL_ERROR', 'RECOVERY_REQUIRED', 'REAUTH_REQUIRED']);
+export const canRetry = (res, view) => !!res && AGAIN.has(res.code) && view.isConnected;
 
 async function writeTries(action, payload, { expected_version, reauth: token = null, timeoutMs = 0, operation_id }) {
   // changes_since: máy chủ ghi xong kèm thay đổi từ cursor đang lưu → afterCommit không phải gọi sync.changes thêm một lượt
@@ -336,6 +344,8 @@ export function writeFail(res) {
     return;
   }
   toast(esc(resMsg(res)), 'err');
+  // Người khác vừa sửa cùng hồ sơ: màn đang mở là bản cũ, bấm lại bao nhiêu lần cũng bị từ chối → app.js tải bản mới, giữ chữ đang gõ (d4.12)
+  if (res.code === 'VERSION_CONFLICT') window.dispatchEvent(new Event('iso:stale'));
 }
 
 /** Chữ có chữ Hán → trường _zh, không thì _vi (nhập một thứ tiếng, A3) */

@@ -12,7 +12,7 @@ import { byId, recs, depts, users, userName, isSecretary, roleLevel, today, addD
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
 import { enqueue, queueItems, localFail } from '../sync.js';
-import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
+import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, canRetry, busy } from '../form.js';
 import { docButton, wireDocButtons, checkFile, recordFileKind, mimeOf, KIND_ACCEPT, viewImage } from '../files.js';
 import { processPhoto } from '../media.js';
 
@@ -411,7 +411,7 @@ export async function renderNcr(view, ctx) {
       const res = await writeWithPin('ncr.decide', { ncr_id: n.ncr_id, ...v }, { expected_version: n.record_version });
       if (res.ok) return again('ncr.decided_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('#ncr-close', async () => {
@@ -426,7 +426,7 @@ export async function renderNcr(view, ctx) {
       const res = await writeWithPin('ncr.close', { ncr_id: n.ncr_id, ...v }, { expected_version: n.record_version });
       if (res.ok) return again('ncr.closed_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('#ncr-cancel', async () => {

@@ -130,11 +130,10 @@ export async function renderRequestNew(view, { shell, query }) {
     $('#dp-st', box).addEventListener('change', (e) => { pick.st = e.target.value; if (itemId && !list.some((x) => x.item_id === itemId && (!pick.st || (x.status || 'NONE') === pick.st))) itemId = ''; again(); });
     $('#f-item_id', box).addEventListener('change', (e) => { itemId = e.target.value; again(); });
   };
+  const keep = {}; // giữ chữ đã gõ khi đổi loại phiếu (vẽ lại cả form), kể cả ô mà loại vừa chọn không có (d4.12); tài liệu đã chọn thì ở itemId
   const draw = () => {
-    // Giữ chữ đã gõ khi đổi loại phiếu (vẽ lại cả form)
     const old = $('form.dr-form', view);
-    const keep = {};
-    if (old) old.querySelectorAll('input[id^="f-"], textarea[id^="f-"]').forEach((el) => { if (el.value) keep[el.id] = el.value; });
+    if (old) old.querySelectorAll('[id^="f-"]:not(#f-item_id)').forEach((el) => { keep[el.id] = el.value; });
     view.innerHTML = `<form class="card form dr-form" novalidate>
       <div class="chips" role="radiogroup">${['REVISE', 'NEW', 'CANCEL'].map((t) => `<button type="button" class="chip${t === type ? ' on' : ''}" data-type="${t}" role="radio" aria-checked="${t === type}">${bi('dr.type.' + t)}</button>`).join('')}</div>
       <p class="muted small">${bi('dr.type_hint.' + type)}</p>
@@ -156,8 +155,8 @@ export async function renderRequestNew(view, { shell, query }) {
       <p class="muted small">${bi('dr.flow_note')}</p>
     </form>`;
     const form = $('form', view);
-    Object.keys(keep).forEach((id) => { const el = form.querySelector('#' + CSS.escape(id)); if (el && !el.value) el.value = keep[id]; });
     wireForm(form);
+    Object.keys(keep).forEach((id) => { const el = form.querySelector('#' + CSS.escape(id)); if (el) { el.value = keep[id]; el.dispatchEvent(new Event('change')); } });
     form.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; draw(); }));
     wirePick(form);
     form.addEventListener('submit', async (ev) => {

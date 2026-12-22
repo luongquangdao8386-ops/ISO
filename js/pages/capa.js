@@ -12,7 +12,7 @@ import { byId, recs, items, depts, users, userName, isSecretary, roleLevel, toda
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
 import { enqueue, queueItems, localFail } from '../sync.js';
-import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
+import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, canRetry, busy } from '../form.js';
 import { docButton, wireDocButtons, checkFile, recordFileKind, mimeOf, KIND_ACCEPT, viewImage } from '../files.js';
 import { processPhoto } from '../media.js';
 import { statusDot } from './catalog.js';
@@ -607,7 +607,7 @@ export async function renderCapa(view, ctx) {
       const res = await writeOnline('capa.action.save', p, { expected_version: a ? a.record_version : 0 });
       if (res.ok) return again(a ? 'form.saved' : 'capa.act_added');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   };
   on('#capa-act-add', () => saveAction(null));
@@ -623,7 +623,7 @@ export async function renderCapa(view, ctx) {
       const res = await writeOnline('capa.action.done', { action_id: a.action_id, ...v }, { expected_version: a.record_version });
       if (res.ok) return again('capa.act_done_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('[data-aundo]', async (b) => {
@@ -660,7 +660,7 @@ export async function renderCapa(view, ctx) {
       const res = await writeOnline('capa.reply', { capa_id: c.capa_id, ...v }, { expected_version: c.record_version });
       if (res.ok) return again('capa.reply_ok.' + c.source);
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('#capa-reply-undo', async () => {
@@ -702,7 +702,7 @@ export async function renderCapa(view, ctx) {
       const res = await writeWithPin('capa.verify', { capa_id: c.capa_id, ...v }, { expected_version: c.record_version });
       if (res.ok) return again(v.result === 'EFFECTIVE' ? 'capa.closed_ok' : 'capa.reopened_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('#capa-cancel', async () => {

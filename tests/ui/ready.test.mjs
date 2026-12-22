@@ -193,8 +193,10 @@ test('Ghi đã làm (26/11/2026): Chưa làm → Ghi đã làm → Nộp hồ s�
     await page.click('#rf-save');
     await page.waitForFunction(() => /^#\/record\//.test(location.hash) && !/new/.test(location.hash), null, { timeout: 20000 });
     await page.waitForFunction(() => /Hồ sơ giấy, không đính kèm/.test(document.body.innerText), null, { timeout: 20000 });
-    env.g.dbReset_();
-    const rec = env.rows('Records')[0];
+    // Màn hồ sơ hiện ngay từ hàng chờ trên máy; chờ máy chủ nhận xong rồi mới xem dòng đã ghi
+    const recRow = () => { env.g.dbReset_(); return env.rows('Records')[0]; };
+    for (let i = 0; i < 100 && !recRow(); i++) await page.waitForTimeout(100);
+    const rec = recRow();
     assert.deepEqual([rec.pages, rec.note, rec.status], [0, 'Tủ hồ sơ cơ điện, ngăn 2', 'SUBMITTED']);
     // Đã gửi xong (màn hồ sơ hiện mã HS do máy chủ cấp)
     await page.waitForFunction((c) => document.body.innerText.includes(c), rec.code, { timeout: 20000 });

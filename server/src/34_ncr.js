@@ -479,6 +479,7 @@ function ncrMailNotes_(mc, out) {
 
 function reportNcrRow_(n, dir, capas, today) {
   var c = n.capa_id ? capas[n.capa_id] : null;
+  if (c && c.state === 'CANCELLED') c = null; // phiếu khắc phục đã hủy = chưa có, như trên màn (d4.12 — trước đó sổ vẫn in mã phiếu đã hủy)
   var hist = Array.isArray(n.decision_history_json) ? n.decision_history_json : [];
   return {
     ncr_id: n.ncr_id, code: n.code, stage: n.stage, dept_code: n.dept_code, state: n.state, overdue: ncrOverdue_(n, today),

@@ -15,7 +15,7 @@ import { byId, recs, items, depts, allDepts, users, userName, isSecretary, today
   canCloseAudit, auditReportGaps, auditCloseGaps, canCreateCapa } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
-import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
+import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, canRetry, busy } from '../form.js';
 import { auditCoverage, auditCovCount, clauseMatch, STD_SHORT } from '../coverage.js';
 import { stIcon } from './catalog.js';
 
@@ -872,7 +872,7 @@ export async function renderAudit(view, ctx) {
       const res = await writeOnline('iaudit.check.save', { check_id: uuid(), audit_id: a.audit_id, ...v });
       if (res.ok) return again('aud.check_saved');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   const byCheck = new Map(checks.map((c) => [c.check_id, c]));
@@ -887,7 +887,7 @@ export async function renderAudit(view, ctx) {
       const res = await writeOnline('iaudit.check.save', { check_id: c.check_id, ...v }, { expected_version: c.record_version });
       if (res.ok) return again('aud.check_saved');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('[data-rm]', async (b) => {
@@ -911,7 +911,7 @@ export async function renderAudit(view, ctx) {
       const res = await writeOnline('iaudit.check.record', { check_id: c.check_id, ...v }, { expected_version: c.record_version });
       if (res.ok) return again('aud.recorded_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   // Phát hiện (4b)
@@ -929,7 +929,7 @@ export async function renderAudit(view, ctx) {
         : await writeOnline('iaudit.finding.save', { finding_id: uuid(), audit_id: a.audit_id, ...v });
       if (res.ok) return again('aud.fnd_saved');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   };
   const byFnd = new Map(findings.map((f) => [f.finding_id, f]));
@@ -959,7 +959,7 @@ export async function renderAudit(view, ctx) {
       const res = await writeOnline('iaudit.report', { audit_id: a.audit_id, ...v }, { expected_version: a.record_version });
       if (res.ok) return again('aud.reported_ok');
       writeFail(res);
-      if (res.code !== 'VALIDATION_ERROR') return;
+      if (!canRetry(res, view)) return;
     }
   });
   on('#aud-unreport', () => step('iaudit.report', { audit_id: a.audit_id, undo: true }, 'aud.unreported_ok'));
