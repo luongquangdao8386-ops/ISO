@@ -1,5 +1,5 @@
 /**
- * ISO · 体系管理 — Code.gs 1.0.0-d4.9
+ * ISO · 体系管理 — Code.gs 1.0.0-d4.10
  * TỆP TẠO TỰ ĐỘNG từ server/src/*.js bằng "npm run build". Không sửa tay.
  * Dán toàn bộ nội dung vào tệp Code.gs của dự án Apps Script ISO (ISO_MayChu_THU / ISO_MayChu_THAT).
  * Không chứa ID, khóa bí mật hay dữ liệu: các giá trị đó nằm trong Thuộc tính tập lệnh.
@@ -13,7 +13,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.9';
+var SERVER_VERSION = '1.0.0-d4.10';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -4538,7 +4538,7 @@ function syncChanges_(ctx) {
   var p = ctx.req.payload || {};
   var cursor = Number(p.cursor);
   if (!(cursor >= 0)) throw validationError_([fieldError_('cursor', 'INVALID_VALUE')]);
-  var limit = Math.min(500, Number(p.limit) || 500);
+  var limit = Math.max(1, Math.min(500, Math.floor(Number(p.limit)) || 500));
   var st = readState_();
   var head = Number(stateGet_(st, 'sync_revision', 0));
   var changes = [];

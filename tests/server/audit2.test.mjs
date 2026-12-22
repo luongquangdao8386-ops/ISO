@@ -213,3 +213,13 @@ test('F1 sửa biểu, chọn nhóm "Theo mã biểu": nhóm lấy lại theo m�
   assert.equal(s.item('BM-SX-02-01').group_key, it.group_key);
   assert.equal(it.group_key, 'SX-02');
 });
+
+test('F2 đồng bộ với số dòng mỗi lượt lạ (âm, lẻ) vẫn trả dữ liệu, không lỗi máy chủ', () => {
+  const s = setup();
+  for (const limit of [-1, 0, 0.5, 3.7, 'x', null, 1e9]) {
+    const r = s.owner.call('sync.changes', { cursor: 0, limit });
+    ok(r);
+    assert.ok(r.data.changes.length > 0, 'limit ' + limit);
+    assert.ok(Number(r.data.next_cursor) > 0, 'limit ' + limit);
+  }
+});

@@ -176,7 +176,7 @@ function syncChanges_(ctx) {
   var p = ctx.req.payload || {};
   var cursor = Number(p.cursor);
   if (!(cursor >= 0)) throw validationError_([fieldError_('cursor', 'INVALID_VALUE')]);
-  var limit = Math.min(500, Number(p.limit) || 500);
+  var limit = Math.max(1, Math.min(500, Math.floor(Number(p.limit)) || 500));
   var st = readState_();
   var head = Number(stateGet_(st, 'sync_revision', 0));
   var changes = [];

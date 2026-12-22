@@ -12,8 +12,8 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | --- | --- | --- | --- |
 | Mốc | Chạy toàn bộ test trên d4.8 | Xong | 121/121 máy chủ, 58/58 giao diện |
 | 1 | Lưu dữ liệu, đồng bộ, mất mạng, ghi trùng | Xong | Bản 1.0.0-d4.9: 25 test máy chủ, 19 test giao diện mới (audit1) |
-| 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Đang làm | |
-| 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Chưa | |
+| 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Xong | Bản 1.0.0-d4.10: 13 test máy chủ, 9 test giao diện mới (audit2) |
+| 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Đang làm | |
 | 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Chưa | |
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Chưa | |
 | 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Chưa | |
@@ -55,6 +55,18 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | Đang chờ lưu mà sang màn khác: bị kéo về, mất chữ đang gõ | B12, B12b |
 | Bản mới của app: chạy lẫn mã cũ với màn mới, tải lại lúc đang gõ, app để mở không lên bản mới | B14, B15, B16 |
 
+### Phiên 2 (d4.10) — test `tests/server/audit2.test.mjs` (E, I, F…), `tests/ui/audit2.test.mjs` (B…)
+| Lỗi | Test |
+| --- | --- |
+| Xuất Excel trên 600 biểu bị thiếu dòng khi nhập lại; ô Việt/Trung tách dòng nhầm; ngày lệch một ngày; ô Excel lỗi `#N/A` bị ghi thành chữ | E1–E7 |
+| Nhập lô lớn bị cắt mất điều khoản; dòng thiếu mã biểu bị bỏ im lặng; tên nhóm đổi trong Excel không vào app | I1–I4 |
+| Nhập Excel đè tình trạng ban hành của biểu đã quản lý bằng phiên bản trong app | E, I |
+| Lô nhập ghi dở mà báo đã xong; mất phản hồi rồi bấm lại thành hai lô | B2, B3, B3b |
+| Sửa một ô của biểu làm mất người phụ trách đã khóa tài khoản, nhóm, dòng chữ Trung của ô hai dòng | B1 |
+| Chữ đang sửa ở phiên bản mất khi tải tệp; Gửi duyệt, Ban hành không lưu chữ vừa sửa | B4 |
+| Bỏ lọc Danh mục còn sót bộ lọc điều khoản; Kho tệp mẫu báo lỗi cũ, bấm lại thành hai tệp | B5–B7 |
+| Yêu cầu đồng bộ với số dòng lạ gây lỗi máy chủ | F2 |
+
 ## Chờ anh quyết
 
 ## Ghi chú cho phiên sau
@@ -62,4 +74,6 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 - Dò lỗi tĩnh: `node tools/review/globals.cjs <g.json> && node tools/review/lint.cjs $PWD <g.json> <kết quả.json>`.
 - Test máy chủ kèm móc dò (`tests/review-hooks.mjs`): `ISO_RESEND=<tệp>` gửi lại mọi thao tác; `ISO_SYNC_PARITY=<tệp>` so máy trạm với máy chủ;
   `ISO_MUT=<tệp>` gửi dữ liệu hỏng (`ISO_MUT_LONG=60000` thêm chữ dài). Riêng `audit1.test.mjs` cố ý làm hỏng hàm nên có dòng "Service Spreadsheets failed".
+- Dữ liệu giả đủ mọi loại hồ sơ, mọi trạng thái, 6 vai trò: `tests/world.mjs` (`world()`, `WHO`). Hai công cụ dùng nó: `ROUNDS=150 SEED=1 node tools/review/fuzz.mjs <kết quả.json>`
+  (dữ liệu lỗi vào mọi thao tác, phải 0 INTERNAL_ERROR); `CLICK=1 WHO=SX3 DEV=web node tools/review/clickall.mjs <kết quả.json>` (mở mọi màn, bấm mọi nút theo vai trò).
 - Test giao diện: `openApp({fault})` trả `'AS_GET'` (mất trước khi tới máy chủ) hoặc `'EXEC_THEN_AS_GET'` (máy chủ đã ghi, mất phản hồi).
