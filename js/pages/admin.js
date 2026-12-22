@@ -311,31 +311,45 @@ export async function renderDepts(view, { shell }) {
 const WEEKDAY = { MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4, FRIDAY: 5, SATURDAY: 6, SUNDAY: 7 };
 const bkErr = (e) => (e === 'NO_MANIFEST' ? bi('adm.backup.no_manifest') : esc(e));
 
-export async function renderBackup(view, { shell }) {
+/** keep: vẽ lại lúc chờ bản sao lưu — giữ khung Tài khoản thứ hai khi đang gõ email; máy chủ bận thì để yên màn, lát sau hỏi lại (d4.15) */
+export async function renderBackup(view, { shell, keep = false }) {
+  const poll = () => setTimeout(() => { if (view.isConnected && $('#bk-queued', view)) renderBackup(view, { shell, keep: true }); }, 5000);
   shell.setScreen({ title: 'admin.backup', back: '/account' });
+  if (keep && !navigator.onLine) { poll(); return; }
   if (offline(view)) return;
   if (!view.querySelector('.bk')) view.innerHTML = spinner;
   const r = await api('backup.view', {}, { retry: true });
+  if (keep && !$('.bk', view)) return;
+  if (!r.ok && keep && ['NETWORK_ERROR', 'SERVER_BUSY', 'UNKNOWN_RESULT', 'QUOTA_EXCEEDED'].includes(r.code)) { poll(); return; }
   if (!r.ok) { view.innerHTML = errBox(r); return; }
   const d = r.data;
   const list = d.items.length ? `<div class="cards">${d.items.map((b) => `<div class="card rec-card"><div class="rec-top"><span>${esc(fmtDateTime(b.created_at) || b.ref)}</span>${badge('backup_status.' + b.status)}</div>
         <div class="muted small">${bi('adm.backup.rows')}: ${esc(fmtNumber(b.rows))} · ${bi('adm.backup.docs')}: ${esc(fmtNumber(b.documents))}${b.retry ? ' · ' + bi('adm.backup.retry') : ''}${b.error ? ' · ' + bkErr(b.error) : ''}</div></div>`).join('')}</div>`
     : `<p class="muted">${bi('adm.backup.none')}</p>`;
-  view.innerHTML = `<div class="bk">
-    <section class="card"><h2>${bi('adm.backup.last')}</h2>
+  const mail = $('#mi-email', view);
+  const typing = keep && mail && (document.activeElement === mail || mail.value !== mail.defaultValue);
+  const top = `<section class="card"><h2>${bi('adm.backup.last')}</h2>
       <p>${d.last_backup_at ? `${esc(fmtDateTime(d.last_backup_at))} ${badge('backup_status.' + (d.last_backup_status || 'FAILED'))}` : bi('adm.backup.none')}</p>
       <p class="muted small">${bi('adm.backup.note', { D: biText('weekday.' + (WEEKDAY[d.backup_weekday] || 7)), H: String(d.backup_hour).padStart(2, '0'), N: d.keep_count })}</p>
       ${d.queued || d.running ? `<p class="banner info" id="bk-queued">${bi(d.queued ? 'adm.backup.queued' : 'adm.backup.running')}</p>` : `<button type="button" class="btn primary" id="bk-run">${bi('btn.backup_now')}</button>`}
-    </section>${mirrorHtml(d.mirror || {})}${list}</div>`;
-  wireMirror(view, () => renderBackup(view, { shell }));
+    </section>`;
+  if (typing) {
+    const box = $('.bk', view);
+    box.firstElementChild.outerHTML = top;
+    box.lastElementChild.outerHTML = list;
+  } else {
+    view.innerHTML = `<div class="bk">
+    ${top}${mirrorHtml(d.mirror || {})}${list}</div>`;
+    wireMirror(view, () => renderBackup(view, { shell }));
+  }
   const run = $('#bk-run', view);
   if (run) run.addEventListener('click', async (ev) => {
     busy(ev.target, true);
     const res = await writeWithPin('backup.run', {});
     busy(ev.target, false);
-    if (res.ok) renderBackup(view, { shell }); else writeFail(res);
+    if (res.ok) renderBackup(view, { shell, keep: true }); else writeFail(res);
   });
-  if (d.queued || d.running) setTimeout(() => { if (view.isConnected && $('#bk-queued', view)) renderBackup(view, { shell }); }, 5000);
+  if (d.queued || d.running) poll();
 }
 
 /** Tài khoản Google thứ hai giữ bản sao (chống mất khi tài khoản chính bị khóa) */
