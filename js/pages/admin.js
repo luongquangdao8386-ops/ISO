@@ -3,7 +3,7 @@
 import { api, bi, biText, esc, badge, fmtDateTime, fmtNumber, session, uuid, resMsg, nameText, APP_BASE_URL } from '../core.js';
 import { $, $$, h, ICON, dialog, toast } from '../ui.js';
 import { isWide } from '../shell.js';
-import { roleLevel, isOwner, recs, boot, allDepts, users, scopeDepts, inScopeDept, can, scopeNames, scopeBi } from '../data.js';
+import { roleLevel, isOwner, recs, boot, allDepts, users, pickable, scopeDepts, inScopeDept, can, scopeNames, scopeBi } from '../data.js';
 import { textInput, selectInput, dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, busy, bilingualInputs } from '../form.js';
 import { rememberReportLogo } from '../report-logo.js';
 import { afterCommit } from '../app.js';
@@ -190,7 +190,7 @@ export async function renderUsers(view, { shell }) {
 async function deptDialog(d) {
   const isNew = !d;
   const um = await users();
-  const heads = [...um.values()].filter((u) => u.active !== false).sort((a, b) => String(a.employee_code).localeCompare(String(b.employee_code)));
+  const heads = pickable(um.values(), 'user_id', d ? d.head_user_id : '').sort((a, b) => String(a.employee_code).localeCompare(String(b.employee_code)));
   const wrap = h(`<div class="modal" role="dialog" aria-modal="true"><div class="modal-card form-card">
     <h2>${isNew ? bi('adm.dept.add') : `${bi('btn.edit')} · ${esc(d.dept_code)}`}</h2>
     ${isNew ? textInput('dept_code', 'adm.dept.code', '', { required: true, maxlength: 10, upper: true }) : ''}

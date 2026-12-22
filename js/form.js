@@ -17,6 +17,10 @@ export function fieldWrap(id, labelKey, inner, { hint = '', required = false, cl
 }
 
 export function textInput(id, labelKey, value, { maxlength = 200, required = false, hint = '', inputmode = '', upper = false, placeholder = '' } = {}) {
+  // Ô đang lưu nhiều dòng (dòng Việt / dòng Trung nhập từ Excel): ô một dòng tự bỏ dấu xuống dòng, bấm Lưu là hai dòng dính làm một (d4.10)
+  if (/\n/.test(String(value ?? ''))) {
+    return fieldWrap(id, labelKey, `<textarea class="inp" id="f-${esc(id)}" name="${esc(id)}" rows="2" maxlength="${maxlength}" spellcheck="false">${esc(value)}</textarea>`, { hint, required });
+  }
   return fieldWrap(id, labelKey, `<input class="inp" id="f-${esc(id)}" name="${esc(id)}" type="text" value="${esc(value ?? '')}" maxlength="${maxlength}"
     ${inputmode ? `inputmode="${inputmode}"` : ''} ${upper ? 'autocapitalize="characters" data-upper="1"' : ''} ${placeholder ? `placeholder="${esc(placeholder)}"` : ''} autocomplete="off" spellcheck="false">`, { hint, required });
 }
@@ -25,10 +29,15 @@ export function textArea(id, labelKey, value, { rows = 3, hint = '' } = {}) {
   return fieldWrap(id, labelKey, `<textarea class="inp" id="f-${esc(id)}" name="${esc(id)}" rows="${rows}">${esc(value ?? '')}</textarea>`, { hint });
 }
 
-/** options: [[value, htmlLabel]] */
+/**
+ * options: [[value, htmlLabel]]. Giá trị đang lưu không còn trong danh sách (người đã khóa, bộ phận / nhóm đã ngừng) vẫn là một dòng
+ * chọn được: trước d4.10 ô nhảy sang dòng khác (hoặc trống) và lần Lưu sau ghi đè mất giá trị đó.
+ */
 export function selectInput(id, labelKey, options, value, { required = false, hint = '', empty = 'field.choose' } = {}) {
   const opts = (empty ? [['', bi(empty)]] : []).concat(options);
-  return fieldWrap(id, labelKey, `<select class="inp sel" id="f-${esc(id)}" name="${esc(id)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(value ?? '') ? ' selected' : ''}>${t}</option>`).join('')}</select>`, { hint, required });
+  const cur = String(value ?? '');
+  if (cur && !opts.some(([v]) => String(v) === cur)) opts.push([cur, `${esc(cur.length > 30 ? '' : cur + ' ')}${bi('field.current_value')}`]);
+  return fieldWrap(id, labelKey, `<select class="inp sel" id="f-${esc(id)}" name="${esc(id)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${String(v) === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`, { hint, required });
 }
 
 /** Ô ngày: iPhone dùng type=date (giá trị ISO) và hiện dd/mm/yyyy bên cạnh; web dùng ô chữ dd/mm/yyyy kèm nút lịch (5.4.3) */
@@ -91,7 +100,7 @@ export function bilingualInputs(base, rec, { required = true, labelKey = 'field.
     if ((meta.state === 'PENDING' || meta.state === 'MANUAL_REQUIRED') && meta.src !== lang) return `<span class="tag none">${bi('tag.no_translation')}</span>`;
     return '';
   };
-  const inp = (lang) => area
+  const inp = (lang) => area || /\n/.test(String((rec && rec[base + '_' + lang]) || ''))
     ? `<textarea class="inp" id="f-${base}_${lang}" name="${base}_${lang}" rows="2" maxlength="${maxlength}">${esc((rec && rec[base + '_' + lang]) || '')}</textarea>`
     : `<input class="inp" id="f-${base}_${lang}" name="${base}_${lang}" type="text" maxlength="${maxlength}" value="${esc((rec && rec[base + '_' + lang]) || '')}" autocomplete="off">`;
   return `<fieldset class="bi-pair" data-field="${esc(base)}"><legend>${bi(labelKey)}${required ? ' <span class="req">*</span>' : ''}</legend>
@@ -226,6 +235,13 @@ const UNSURE = new Set(['UNKNOWN_RESULT', 'INTERNAL_ERROR', 'RECOVERY_REQUIRED']
 const SENT_KEEP_MS = 30 * 60000;
 const NO_NOTE = /^link\.set$/; // có mã kết nối: không ghi xuống máy
 const sentKey = (action) => 'sent:' + action;
+/*
+ * Mỗi action nhớ một lần gửi; action tải nhiều tệp một lượt ghi thêm opts.target (tệp thuộc chỗ nào) thì nhớ một lần cho mỗi chỗ (d4.10 —
+ * trước đó hai tệp cùng mất phản hồi, bấm tải lại là hai tệp thừa). Lần gửi sau vào cùng chỗ thì thôi nhớ lần trước.
+ */
+const SENT_MAX = 30;
+const otherTarget = (target) => (s) => !!(target && s.target && s.target !== target);
+const sentList = async (action) => [].concat((await getMeta(sentKey(action))) || []).filter((s) => s && Math.abs(Date.now() - s.at) < SENT_KEEP_MS);
 /** Bản sao để nhận lại các mã đã gửi; chuỗi dài (tệp) bỏ trống, nội dung lấy từ lần bấm này (đã so bằng mã băm) */
 const slim = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'string' && x.length > LONG_TEXT ? null : x)));
 function restore(payload, old) {
@@ -236,17 +252,24 @@ function restore(payload, old) {
   }
 }
 async function sentBefore(action, payload, expected_version) {
-  const s = await getMeta(sentKey(action));
-  const same = s && s.user_id === (session.user && session.user.user_id) && s.epoch === session.epoch && Math.abs(Date.now() - s.at) < SENT_KEEP_MS
-    && s.expected_version === expected_version && s.sig === sameSig(payload, madeHere);
-  return same ? s : null;
+  const list = await sentList(action);
+  if (!list.length) return null;
+  const sig = sameSig(payload, madeHere);
+  return list.reverse().find((s) => s.user_id === (session.user && session.user.user_id) && s.epoch === session.epoch
+    && s.expected_version === expected_version && s.sig === sig) || null;
 }
-async function noteSent(action, payload, expected_version, operation_id) {
+async function noteSent(action, payload, expected_version, operation_id, target) {
   if (NO_NOTE.test(action)) return;
-  await setMeta(sentKey(action), {
-    user_id: session.user && session.user.user_id, epoch: session.epoch, at: Date.now(), expected_version,
+  const note = {
+    user_id: session.user && session.user.user_id, epoch: session.epoch, at: Date.now(), expected_version, target,
     sig: sameSig(payload, madeHere), payload: slim(payload), operation_id
-  }).catch(() => {});
+  };
+  await sentList(action).then((list) => setMeta(sentKey(action), list.filter(otherTarget(target)).concat(note).slice(-SENT_MAX))).catch(() => {});
+}
+/** Đã rõ kết quả của lần gửi này: thôi nhớ */
+async function forgetSent(action, target) {
+  if (NO_NOTE.test(action)) return;
+  await sentList(action).then((list) => setMeta(sentKey(action), list.filter(otherTarget(target)))).catch(() => {});
 }
 
 /**
@@ -255,12 +278,13 @@ async function noteSent(action, payload, expected_version, operation_id) {
  */
 export async function writeOnline(action, payload, opts = {}) {
   const expected_version = opts.expected_version || 0;
+  const target = opts.target || '';
   const old = await sentBefore(action, payload, expected_version);
   const operation_id = old ? old.operation_id : uuid();
-  if (old) restore(payload, old.payload); else await noteSent(action, payload, expected_version, operation_id);
+  if (old) restore(payload, old.payload); else await noteSent(action, payload, expected_version, operation_id, target);
   const r = await writeTries(action, payload, { ...opts, expected_version, operation_id });
   r.operation_id = operation_id;
-  if (r.ok || !(UNSURE.has(r.code) || r.code === 'SERVER_BUSY' || r.code === 'NETWORK_ERROR')) await setMeta(sentKey(action), null).catch(() => {});
+  if (r.ok || !(UNSURE.has(r.code) || r.code === 'SERVER_BUSY' || r.code === 'NETWORK_ERROR')) await forgetSent(action, target);
   if (r.ok) settleIds(payload);
   return r;
 }

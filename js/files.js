@@ -62,7 +62,7 @@ export async function uploadVersionFile(versionId, kind, file) {
   const b64 = await blobToB64(file);
   return writeOnline('doc.upload', {
     document_id: uuid(), entity_type: 'VERSION', entity_id: versionId, kind, mime_type: mimeOf(file), file_name: file.name, content_b64: b64
-  }, { expected_version: 0, timeoutMs: 180000 });
+  }, { expected_version: 0, timeoutMs: 180000, target: versionId + '|' + kind });
 }
 
 /** Tải tệp qua máy chủ (giữ trong bộ nhớ); trả {ok, file} hoặc phản hồi lỗi */

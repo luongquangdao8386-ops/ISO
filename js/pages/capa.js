@@ -8,7 +8,7 @@ import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, 
 import { ICON, toast, dialog, $ } from '../ui.js';
 import { byId, recs, items, depts, users, userName, isSecretary, roleLevel, today, addDaysIso, can, capaOn, CAPA_SOURCES, canCreateCapa, auditLead,
   canEditCapa, canDoCapaAction, canVerifyCapa, canCancelCapa, canCapaFiles, capaOverdue, capaActsOf, CAPA_PARTY_SOURCES, CAPA_SEVERITIES,
-  capaIsParty, capaReplyLate, capaForms, CAPA_FORM_SETTING, complaintOn } from '../data.js';
+  capaIsParty, capaReplyLate, capaForms, CAPA_FORM_SETTING, complaintOn, pickable } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
 import { enqueue, queueItems, localFail } from '../sync.js';
@@ -82,9 +82,9 @@ async function askText(titleKey, labelKey, { required = false, note = '' } = {})
 }
 
 /** Người dùng đang hoạt động để chọn người phụ trách */
-async function userOptions() {
+async function userOptions(cur = '') {
   const um = await users();
-  return [...um.values()].filter((u) => u.active !== false).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)))
+  return pickable(um.values(), 'user_id', cur).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)))
     .map((u) => [u.user_id, `${esc(u.display_name)} (${esc(u.employee_code)})`]);
 }
 
@@ -181,7 +181,7 @@ export async function renderCapaForm(view, { shell, params, query }) {
   if (editing && !c) { shell.setScreen({ title: 'capa.edit', back: backTo }); view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('capa.not_found')}</p></div>`; return; }
   if (editing && (!canEditCapa(c) || c.state !== 'OPEN')) { shell.setScreen({ title: 'capa.edit', back: backTo }); view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('capa.no_edit')}</p></div>`; return; }
   if (needNet(view)) { shell.setScreen({ title: editing ? 'capa.edit' : 'capa.new', back: backTo }); return; }
-  const deps = (await depts()).filter((d) => d.active !== false && (canCreateCapa(d.dept_code) || (c && c.dept_code === d.dept_code)));
+  const deps = (await depts()).filter((d) => (d.active !== false && canCreateCapa(d.dept_code)) || (c && c.dept_code === d.dept_code));
   if (!deps.length) { shell.setScreen({ title: 'capa.new', back: backTo }); view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('err.forbidden')}</p></div>`; return; }
   const list = await items();
   const st = session.settings || {};
@@ -216,7 +216,7 @@ export async function renderCapaForm(view, { shell, params, query }) {
   const replyDays = Number(st.capa_reply_days || 7);
   const cOn = await complaintOn();
   if (!cOn && kind !== 'INTERNAL' && !c) kind = 'INTERNAL';
-  const uOpts = await userOptions();
+  const uOpts = await userOptions(v.owner_user_id);
   const itemOpts = (dp) => list.filter((x) => !dp || x.dept_code === dp).map((x) => [x.item_id, `${esc(x.code)} · ${esc(x.name_vi || x.name_zh || '')}`]);
 
   const grab = (form) => {
@@ -349,8 +349,9 @@ export async function renderCapaForm(view, { shell, params, query }) {
 /** Hộp thoại thêm / sửa hành động; trả payload hoặc null (bỏ) */
 async function actionDialog(c, a, prev) {
   const v = prev || a || {};
-  const uOpts = await userOptions();
   const ownerSel = v.owner_user_id !== undefined ? v.owner_user_id : (a ? a.owner_user_id : c.owner_user_id);
+  // Người đang ghi trong hành động có sẵn vẫn chọn được dù đã khóa; hành động mới thì chỉ người đang dùng app
+  const uOpts = await userOptions(a ? a.owner_user_id : '');
   return dialog({
     title: bi(a ? 'capa.act_edit' : 'capa.act_add'),
     wide: true,

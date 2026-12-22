@@ -8,7 +8,7 @@ import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, 
 import { ICON, toast, dialog, $ } from '../ui.js';
 import { byId, recs, depts, users, userName, isSecretary, roleLevel, today, addDaysIso, can, capaOn, CAPA_SEVERITIES, ncrOn, NCR_STAGES,
   NCR_DISPOSITIONS, NCR_TOP_DISPOSITIONS, canCreateNcr, canEditNcr, canDecideNcr, canDecideTop, canCloseNcr, canCancelNcr, canNcrFiles,
-  ncrOverdue, ncrNeedsRecheck, canCreateCapa } from '../data.js';
+  ncrOverdue, ncrNeedsRecheck, canCreateCapa, pickable } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
 import { enqueue, queueItems, localFail } from '../sync.js';
@@ -76,9 +76,9 @@ async function askText(titleKey, labelKey, { required = false, note = '' } = {})
   }
 }
 
-async function userOptions() {
+async function userOptions(cur = '') {
   const um = await users();
-  return [...um.values()].filter((u) => u.active !== false).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)))
+  return pickable(um.values(), 'user_id', cur).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name)))
     .map((u) => [u.user_id, `${esc(u.display_name)} (${esc(u.employee_code)})`]);
 }
 
@@ -136,7 +136,7 @@ export async function renderNcrForm(view, { shell, params }) {
   if (editing && !n) { view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('ncr.not_found')}</p></div>`; return; }
   if (editing && (!canEditNcr(n) || !live(n))) { view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('ncr.no_edit')}</p></div>`; return; }
   if (needNet(view)) return;
-  const deps = (await depts()).filter((d) => d.active !== false && (canCreateNcr(d.dept_code) || (n && n.dept_code === d.dept_code)));
+  const deps = (await depts()).filter((d) => (d.active !== false && canCreateNcr(d.dept_code)) || (n && n.dept_code === d.dept_code));
   if (!deps.length) { view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('err.forbidden')}</p></div>`; return; }
   const t = today();
   const v = {
@@ -145,7 +145,7 @@ export async function renderNcrForm(view, { shell, params }) {
   };
   TEXT.forEach((k) => { v[k] = n ? n[k] || '' : ''; });
   BI.forEach((b) => { v[b + '_vi'] = n ? n[b + '_vi'] || '' : ''; v[b + '_zh'] = n ? n[b + '_zh'] || '' : ''; });
-  const uOpts = await userOptions();
+  const uOpts = await userOptions(n ? n.owner_user_id : '');
   const decideDays = Number((session.settings || {}).ncr_decide_days ?? 2);
   view.innerHTML = `<form class="card form ncr-form" novalidate>
     <div class="fld" data-field="stage"><label>${bi('ncr.stage')} <span class="req">*</span></label>${chipGroup('stage', NCR_STAGES.map((s) => [s, 'ncr.stage.' + s]), v.stage)}<div class="ferr"></div></div>

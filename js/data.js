@@ -58,6 +58,10 @@ export async function users() {
   }
   return usersMemo;
 }
+/** Danh sách để chọn: dòng đang dùng + dòng đang ghi trong hồ sơ dù đã khóa / ngừng (cur) — sửa ô khác thì không mất người, bộ phận đó */
+export function pickable(list, key, cur = '') {
+  return [...list].filter((x) => x.active !== false || (cur && x[key] === cur));
+}
 export function userName(map, id) {
   const u = map && map.get(id);
   return u ? u.display_name || u.employee_code : (id === 'SYSTEM' ? 'Hệ thống' : '');

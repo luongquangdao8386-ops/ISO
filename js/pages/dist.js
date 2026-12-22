@@ -5,7 +5,7 @@
 // Ban hành lần mới (hoặc đặt ✕): bản của lần cũ thành "Cần thu hồi" (tính trên máy theo lần ban hành, như máy chủ).
 import { bi, biText, esc, fmtDate, nameText, uuid } from '../core.js';
 import { ICON, toast, dialog, $, $$ } from '../ui.js';
-import { byId, recs, items, allDepts, users, userName, isSecretary, roleLevel, curRevOf, distState, distOverdue, distDueSince, docControlOn, can, today } from '../data.js';
+import { byId, recs, items, allDepts, users, pickable, userName, isSecretary, roleLevel, curRevOf, distState, distOverdue, distDueSince, docControlOn, can, today } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
@@ -146,7 +146,7 @@ async function rowDialog(x, um) {
   if (a === 'recall') return recallDialog([x]);
   if (a !== 'edit') return false;
   if (!navigator.onLine) { toast(bi('sync.need_network'), 'err'); return false; }
-  const deps = (await allDepts()).filter((q) => q.active !== false);
+  const deps = pickable(await allDepts(), 'dept_code', d.dept_code);
   const v = await dialog({
     title: bi('dist.edit'),
     body: `<label class="fld"><span>${bi('dist.recipient')}</span><select class="inp sel" id="de-dept">${deps.map((q) => `<option value="${esc(q.dept_code)}"${q.dept_code === d.dept_code ? ' selected' : ''}>${esc(q.dept_code + ' · ' + nameText(q))}</option>`).join('')}</select></label>

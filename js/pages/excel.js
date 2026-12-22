@@ -50,18 +50,24 @@ function batchSummary(b) {
     ${b.clause_count ? `<span>${bi('imp.n_clause', { N: b.clause_count })}</span>` : ''}</div>`;
 }
 
-/** Ghi lô: lặp import.commit tới khi hết dòng (mỗi lượt ≤ 100 dòng) */
+/** Ghi lô: lặp import.commit tới khi hết dòng (mỗi lượt ≤ 100 dòng). Trả true khi đã ghi hết; lượt sau lỗi thì giữ nút Ghi để ghi nốt (d4.10) */
 async function commitBatch(id, out) {
   const ok = await dialog({ title: bi('imp.commit'), body: `<p>${bi('imp.commit_confirm')}</p>`, actions: [{ label: bi('btn.cancel'), value: false }, { label: bi('imp.commit'), kind: 'primary', value: true }] });
   if (!ok) return false;
-  let total = 0, rowErr = [];
+  let total = 0, rowErr = [], left = 0;
   for (let i = 0; i < 20; i++) {
     out.innerHTML = `<p class="banner info"><span class="spinner tiny" aria-hidden="true"></span> ${bi('imp.committing', { N: total })}</p>`;
     const r = await writeWithPin('import.commit', { import_batch_id: id });
-    if (!r.ok) { writeFail(r); out.innerHTML = ''; return total > 0; }
+    if (!r.ok) {
+      writeFail(r);
+      out.innerHTML = total ? `<p class="banner warn">${bi('imp.partial', { N: total, R: left })}</p>` : '';
+      if (total) await afterCommit();
+      return false;
+    }
     total += r.data.committed || 0;
     rowErr = rowErr.concat(r.data.row_errors || []);
-    if (!r.data.remaining) break;
+    left = r.data.remaining || 0;
+    if (!left) break;
   }
   await afterCommit();
   out.innerHTML = `<p class="banner ok">${bi('imp.committed', { N: total })}</p>${rowErr.length ? `<p class="banner warn">${bi('imp.row_errors', { N: rowErr.length })}: ${rowErr.slice(0, 20).map((e) => esc(e.code)).join(', ')}</p>` : ''}`;
@@ -69,7 +75,7 @@ async function commitBatch(id, out) {
   return true;
 }
 
-async function previewFile(file, box) {
+async function previewFile(file, box, refreshBatches) {
   box.innerHTML = `<p class="banner info"><span class="spinner tiny" aria-hidden="true"></span> ${bi('imp.reading')}</p>`;
   let parsed, sha;
   try {
@@ -85,7 +91,7 @@ async function previewFile(file, box) {
     box.innerHTML = `<p class="banner err">${bi('imp.template_unknown')}</p>`;
     return;
   }
-  const id = uuid();
+  let id = uuid();
   const parts = [];
   for (let i = 0; i < parsed.rows.length; i += PART) parts.push(parsed.rows.slice(i, i + PART));
   let res = null;
@@ -95,6 +101,7 @@ async function previewFile(file, box) {
     const payload = { import_batch_id: id, file_name: file.name, source_sha256: sha, meta: Object.keys(parsed.meta).length ? parsed.meta : null, part: { index: i, count: parts.length }, rows: parts[i] };
     if (i === 0) payload.clauses = parsed.clauses;
     res = await writeOnline('import.preview', payload);
+    id = payload.import_batch_id; // chọn lại đúng tệp sau khi mất phản hồi: máy chủ giữ mã lô của lần trước
     if (!res.ok) {
       box.innerHTML = `<p class="banner err">${esc(resMsg(res))}${(res.errors || []).slice(0, 5).map((e) => `<br>${esc(e.message_vi || e.code)} · ${esc(e.message_zh || '')}`).join('')}</p>`;
       return;
@@ -115,10 +122,18 @@ async function previewFile(file, box) {
       <button type="button" class="btn" id="imp-cancel">${bi(nothing ? 'btn.close' : 'imp.cancel')}</button></div>
     <div id="imp-out"></div></section>`;
   const c = box.querySelector('#imp-commit');
-  if (c) c.addEventListener('click', async (ev) => { busy(evBtn(ev), true); const done = await commitBatch(id, box.querySelector('#imp-out')); busy(evBtn(ev), false); if (done) c.remove(); });
+  let closed = nothing; // không có gì để ghi, hoặc đã ghi hết: nút còn lại chỉ đóng phần xem trước
+  if (c) c.addEventListener('click', async (ev) => {
+    busy(evBtn(ev), true);
+    const done = await commitBatch(id, box.querySelector('#imp-out'));
+    busy(evBtn(ev), false);
+    if (done) { closed = true; c.remove(); const x = box.querySelector('#imp-cancel'); if (x) x.innerHTML = bi('btn.close'); }
+    await refreshBatches();
+  });
   box.querySelector('#imp-cancel').addEventListener('click', async () => {
-    if (!nothing) { const r = await writeOnline('import.cancel', { import_batch_id: id }); if (!r.ok) { writeFail(r); return; } }
+    if (!closed) { const r = await writeOnline('import.cancel', { import_batch_id: id }); if (!r.ok) { writeFail(r); return; } }
     box.innerHTML = '';
+    if (!closed) await refreshBatches();
   });
 }
 
@@ -156,17 +171,16 @@ export async function renderExcel(view, { shell }) {
   };
   exp.addEventListener('click', (ev) => make(ev, false));
   tpl.addEventListener('click', (ev) => make(ev, true));
+  const refreshBatches = async () => { const bx = view.querySelector('#xl-batches'); if (bx) bx.innerHTML = await batchesHtml(); };
   const inp = view.querySelector('#xl-file');
   if (inp) inp.addEventListener('change', async () => {
     const f = inp.files && inp.files[0];
     inp.value = '';
     if (!f) return;
-    await previewFile(f, view.querySelector('#xl-preview'));
-    const bx = view.querySelector('#xl-batches');
-    if (bx) bx.innerHTML = await batchesHtml();
+    await previewFile(f, view.querySelector('#xl-preview'), refreshBatches);
+    await refreshBatches();
   });
-  const bx = view.querySelector('#xl-batches');
-  if (bx) bx.innerHTML = await batchesHtml();
+  await refreshBatches();
 }
 
 /** Một lô nhập: các dòng, Ghi (người khác người nhập, hoặc Quản trị), Bỏ lô */

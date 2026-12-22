@@ -285,7 +285,7 @@ export async function renderTplUpload(view, { shell }) {
     const ok = picked.filter((x) => !x.err && !x.done);
     view.innerHTML = `<div class="tpl-up">
       <section class="card"><p>${bi('tpl.up_what')}</p><p class="muted small">${bi('tpl.up_note')}</p>
-        <label class="btn primary file-btn">${ICON.upload}<span>${bi('tpl.pick')}</span><input type="file" id="tpl-files" multiple accept="${ACCEPT}" hidden></label></section>
+        <label class="btn primary file-btn">${ICON.upload}<span>${bi('tpl.pick')}</span><input type="file" id="tpl-files" multiple accept="${ACCEPT}" hidden ${running ? 'disabled' : ''}></label></section>
       ${picked.length ? `<section class="card"><h3>${bi('tpl.preview_n', { N: picked.length })}</h3><ul class="tpl-sheets">${picked.map((x, i) => `<li class="tpl-sheet" data-i="${i}"><div class="tpl-main">
           <span class="code">${esc(x.set ? x.set.set_code : x.ext.toUpperCase())}</span> <span class="small">${esc(x.file.name)}</span>
           <div class="muted small">${esc(fmtSize(x.file.size))}${x.sheets.length ? ' · ' + bi('tpl.sheets_n', { N: x.sheets.length }) + ' · ' + bi('tpl.forms_n', { N: x.forms }) : ''}${x.replaces ? ' · ' + bi('tpl.replaces', { F: esc(x.replaces.file_name) }) : ''}</div>
@@ -308,11 +308,11 @@ export async function renderTplUpload(view, { shell }) {
       let n = 0;
       for (const x of picked) {
         if (x.err || x.done) continue;
-        x.busy = true; draw();
+        x.busy = true; x.fail = ''; draw();
         const r = await writeOnline('tpl.upload', {
           tpl_id: uuid(), document_id: uuid(), file_name: x.file.name, mime_type: mimeOf(x.file), content_b64: await blobToB64(x.file),
           sheets: x.ext === 'xlsx' ? x.sheets : undefined
-        }, { expected_version: 0, timeoutMs: 180000 });
+        }, { expected_version: 0, timeoutMs: 180000, target: x.set ? x.set.set_code : x.file.name.toLowerCase() });
         x.busy = false;
         if (r.ok) { x.done = true; n++; } else x.fail = resMsg(r);
       }

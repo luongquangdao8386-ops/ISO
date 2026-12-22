@@ -125,7 +125,7 @@ export async function renderCatalog(view, ctx) {
     const cc = view.querySelector('#cf-clause');
     if (cc) cc.addEventListener('click', () => { state.iso = ''; state.brc = ''; state.std = ''; state.cl = ''; draw(); });
     const clr = view.querySelector('#cf-clear');
-    if (clr) clr.addEventListener('click', () => { Object.assign(state, { dept: '', group: '', kind: '', where: '', prio: '', f: '', iso: '', brc: '', open: true }); draw(); });
+    if (clr) clr.addEventListener('click', () => { Object.assign(state, { dept: '', group: '', kind: '', where: '', prio: '', f: '', iso: '', brc: '', std: '', cl: '', open: true }); draw(); });
     const det = view.querySelector('details.filters');
     if (det) det.addEventListener('toggle', () => { state.open = det.open; });
     view.querySelectorAll('tr[data-href]').forEach((tr) => tr.addEventListener('click', () => import('../router.js').then((r) => r.navigate(tr.dataset.href))));

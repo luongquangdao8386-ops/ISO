@@ -6,7 +6,7 @@
 // Sửa thông tin (Thư ký ISO, cấp 4): /item/:id/edit, thêm mới /item/new.
 import { bi, biText, esc, fmtDate, nameText, uuid, badge, session } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
-import { byId, items, recs, depts, isSecretary, users, userName, groupText, KINDS, WHERES, versionsOf, canCreateVersion, reviewSoon, daysBetween, today, VERSION_OPEN, can } from '../data.js';
+import { byId, items, recs, depts, pickable, isSecretary, users, userName, groupText, KINDS, WHERES, versionsOf, canCreateVersion, reviewSoon, daysBetween, today, VERSION_OPEN, can } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, textArea, selectInput, numberInput, bilingualInputs, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy, assistedFields } from '../form.js';
@@ -179,12 +179,13 @@ export async function renderItemForm(view, { shell, params, query }) {
   if (!isSecretary()) { view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('err.forbidden')}</p></div>`; return; }
   if (!isNew && !it) { view.innerHTML = `<div class="card empty-state"><p class="muted">${bi('item.not_found')}</p></div>`; return; }
   if (!navigator.onLine) { view.innerHTML = `<div class="card empty-state">${ICON.sync}<p class="muted">${bi('sync.need_network')}</p></div>`; return; }
-  const deps = (await depts()).filter((d) => d.active !== false);
+  const deps = pickable(await depts(), 'dept_code', it && it.dept_code);
   const groups = (await recs('GROUP')).slice().sort((a, b) => String(a.group_key).localeCompare(String(b.group_key)));
   const um = await users();
   const r = it || (fromReq ? { kind: fromReq.new_kind || 'FORM', level: fromReq.level || 'DEPT', where: 'MANUAL', dept_code: fromReq.dept_code, name_vi: fromReq.title_vi, name_zh: fromReq.title_zh, code: fromReq.new_code }
     : { kind: 'FORM', level: 'DEPT', where: 'MANUAL' });
-  const grpOpts = (dept) => groups.filter((g) => !dept || g.dept_code === dept).map((g) => [g.group_key, esc(g.group_key + ' · ' + groupText(g))]);
+  // Biểu có thể nằm ở nhóm của bộ phận khác (vd biểu BRCGS do bộ phận khác làm): nhóm đang lưu luôn có trong danh sách
+  const grpOpts = (dept, cur = '') => groups.filter((g) => !dept || g.dept_code === dept || (cur && g.group_key === cur)).map((g) => [g.group_key, esc(g.group_key + ' · ' + groupText(g))]);
   view.innerHTML = `<form class="card form item-form" novalidate>
     ${fromReq ? `<p class="banner info small">${bi('dr.add_item_note', { C: esc(fromReq.code) })}</p>` : ''}
     ${isNew ? textInput('code', 'cat.code', r.code || '', { required: true, maxlength: 40, upper: true, placeholder: 'BM-ISO-02-05', hint: biText('item.code_hint') }) : `<div class="kv"><span>${bi('cat.code')}</span><strong class="code">${esc(it.code)}</strong></div>`}
@@ -192,7 +193,7 @@ export async function renderItemForm(view, { shell, params, query }) {
       ${selectInput('kind', 'cat.kind', KINDS.map((k) => [k, bi('kind.' + k)]), r.kind, { empty: '' })}
       ${selectInput('level', 'item.level', ['DEPT', 'COMPANY'].map((k) => [k, bi('level_doc.' + k)]), r.level, { empty: '' })}
       ${selectInput('dept_code', 'cat.dept', deps.map((d) => [d.dept_code, esc(nameText(d))]), r.dept_code, { required: true })}
-      ${selectInput('group_key', 'cat.group', grpOpts(r.dept_code), r.group_key, { empty: 'item.group_auto' })}
+      ${selectInput('group_key', 'cat.group', grpOpts(r.dept_code, r.group_key), r.group_key, { empty: 'item.group_auto' })}
     </div>
     ${bilingualInputs('name', r, { labelKey: 'cat.name', suggest: 'name' })}
     ${bilingualInputs('purpose', r, { labelKey: 'item.purpose', required: false, area: true, maxlength: 1000 })}
@@ -201,7 +202,7 @@ export async function renderItemForm(view, { shell, params, query }) {
       ${numberInput('period_days', 'item.period_days', r.period_days, { integer: true, hint: biText('item.period_hint') })}
       ${selectInput('priority', 'cat.priority', ['1', '2', '3'].map((k) => [k, bi('cat.prio_n', { N: k })]), r.priority || '', { empty: 'cat.prio_none' })}
       ${selectInput('where', 'cat.where', WHERES.map((k) => [k, bi('where.' + k)]), r.where || 'MANUAL', { empty: '' })}
-      ${selectInput('owner_user_id', 'item.owner', [...um.values()].filter((u) => u.active !== false).map((u) => [u.user_id, esc(u.employee_code + ' · ' + u.display_name)]), r.owner_user_id || '')}
+      ${selectInput('owner_user_id', 'item.owner', pickable(um.values(), 'user_id', r.owner_user_id).map((u) => [u.user_id, esc(u.employee_code + ' · ' + u.display_name)]), r.owner_user_id || '')}
     </div>
     ${textInput('where_note', 'item.where_note', r.where_note, { maxlength: 300 })}
     <div class="form-grid">

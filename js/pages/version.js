@@ -195,6 +195,10 @@ export async function renderVersionNew(view, { shell, params, query }) {
 
 /* ====================== Chi tiết phiên bản (/version/:id) ====================== */
 
+/** Chữ đang sửa dở ở nháp khi màn vẽ lại vì vừa tải tệp lên (d4.10 — trước đó tải PDF xong là mất tóm tắt thay đổi vừa gõ) */
+let typing = null; // {id, values: {ô: giá trị đang gõ}, sg: đang dùng Gợi ý dịch, ok: đã tick kiểm tra}
+const EDIT_IDS = ['change_summary_vi', 'change_summary_zh', 'effective_date'];
+
 export async function renderVersion(view, ctx) {
   const { shell, params } = ctx;
   const v = await byId('VERSION', params.id);
@@ -253,8 +257,18 @@ export async function renderVersion(view, ctx) {
     ${!online && (acts.length || editable) ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
   wireDocButtons(view);
-  const again = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); refresh(view); };
-  const exp = () => v.record_version;
+  const again = async (msgKey, keep = false) => {
+    await afterCommit();
+    if (msgKey) toast(bi(msgKey), 'ok');
+    const sg = form && $('[data-suggest]', form);
+    typing = keep && form && form.isConnected && edited() ? {
+      id: v.version_id, values: Object.fromEntries(EDIT_IDS.map((k) => [k, $('#f-' + k, form).value])),
+      sg: sg.dataset.assisted === '1', ok: $('[data-sg-ok]', sg).checked
+    } : null;
+    refresh(view);
+  };
+  let rv = v.record_version; // đổi khi lưu nháp ngay trước lúc gửi duyệt / ban hành
+  const exp = () => rv;
   // Tải tệp lên ngay khi chọn
   view.querySelectorAll('input[data-up]').forEach((inp) => inp.addEventListener('change', async () => {
     const f = inp.files && inp.files[0];
@@ -268,32 +282,49 @@ export async function renderVersion(view, ctx) {
     const r = await uploadVersionFile(v.version_id, inp.dataset.up, f);
     busy(lab, false);
     if (!r.ok) { writeFail(r); return; }
-    await again('ver.uploaded');
+    await again('ver.uploaded', true);
   }));
   const form = $('form.ver-edit', view);
+  /** Ô của nháp khác giá trị đang lưu */
+  const edited = () => EDIT_IDS.some((k) => readField(form, k) !== String(v[k] || '').trim().normalize('NFC'));
+  /** Lưu các ô của nháp; false khi chưa lưu được (đã báo lỗi) */
+  const saveEdit = async () => {
+    const p = { version_id: v.version_id, change_summary_vi: readField(form, 'change_summary_vi'), change_summary_zh: readField(form, 'change_summary_zh') };
+    const errs = [];
+    const eff = readField(form, 'effective_date');
+    if (eff === null) errs.push({ field: 'effective_date', key: 'field.invalid_date' }); else p.effective_date = eff;
+    if (v.vtype !== 'ATTACH' && !p.change_summary_vi && !p.change_summary_zh) errs.push({ field: 'change_summary', key: 'field.one_lang' });
+    const as = assistedFields(form);
+    if (!as.ok) errs.push(...as.errors); else if (as.bases.length) p.i18n_assisted = as.bases;
+    if (errs.length) { showErrors(form, errs); return false; }
+    const btn = $('#v-save', form);
+    busy(btn, true);
+    const r = await writeOnline('version.save', p, { expected_version: exp() });
+    busy(btn, false);
+    if (r.ok) { rv = r.record_version; return true; }
+    if (r.code === 'VALIDATION_ERROR') showErrors(form, r.errors); else writeFail(r);
+    return false;
+  };
   if (form) {
     wireForm(form);
+    if (typing && typing.id === v.version_id) {
+      EDIT_IDS.forEach((k) => { $('#f-' + k, form).value = typing.values[k]; });
+      if (typing.sg) {
+        const sg = $('[data-suggest]', form);
+        sg.dataset.assisted = '1';
+        $('label.check', sg).hidden = false;
+        $('[data-sg-ok]', sg).checked = typing.ok;
+      }
+    }
+    typing = null;
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const p = { version_id: v.version_id, change_summary_vi: readField(form, 'change_summary_vi'), change_summary_zh: readField(form, 'change_summary_zh') };
-      const errs = [];
-      const eff = readField(form, 'effective_date');
-      if (eff === null) errs.push({ field: 'effective_date', key: 'field.invalid_date' }); else p.effective_date = eff;
-      if (v.vtype !== 'ATTACH' && !p.change_summary_vi && !p.change_summary_zh) errs.push({ field: 'change_summary', key: 'field.one_lang' });
-      const as = assistedFields(form);
-      if (!as.ok) errs.push(...as.errors); else if (as.bases.length) p.i18n_assisted = as.bases;
-      if (errs.length) { showErrors(form, errs); return; }
-      const btn = $('#v-save', form);
-      busy(btn, true);
-      const r = await writeOnline('version.save', p, { expected_version: exp() });
-      busy(btn, false);
-      if (r.ok) { await again('form.saved'); return; }
-      if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
-      writeFail(r);
+      if (await saveEdit()) await again('form.saved');
     });
   }
   const on = (id, fn) => { const b = $('#' + id, view); if (b) b.addEventListener('click', async () => { busy(b, true); try { await fn(); } finally { busy(b, false); } }); };
   on('v-submit', async () => {
+    if (form && edited() && !(await saveEdit())) return; // chữ vừa sửa mà chưa bấm Lưu: gửi duyệt cùng luôn, không gửi bản cũ
     const r = await writeOnline('version.submit', { version_id: v.version_id }, { expected_version: exp() });
     if (r.ok) return again('ver.submitted_ok');
     writeFail(r);
@@ -318,6 +349,7 @@ export async function renderVersion(view, ctx) {
     const held = v.vtype === 'ATTACH' ? [] : (await recs('DIST')).filter((d) => d.item_id === it.item_id && d.state === 'ACTIVE');
     const ok = await confirmBox('ver.issue', `<p>${bi(v.vtype === 'ATTACH' ? 'ver.issue_attach_confirm' : 'ver.issue_confirm', { N: esc(v.rev), D: esc(fmtDate(today())) })}</p>${cur ? `<p class="muted small">${esc(cur)}</p>` : ''}${held.length ? `<p class="banner warn small">${bi('dist.will_recall', { N: held.length })}</p>` : ''}`, 'ver.issue');
     if (!ok) return;
+    if (form && edited() && !(await saveEdit())) return;
     const r = await writeWithPin('version.issue', { version_id: v.version_id }, { expected_version: exp() });
     if (r.ok) return again('ver.issued_ok');
     writeFail(r);
