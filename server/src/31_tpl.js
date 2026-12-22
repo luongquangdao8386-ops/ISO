@@ -99,8 +99,8 @@ function tplUpload_(ctx) {
   if (errs.length) throw validationError_(errs);
   var sheets = tplSheetsInput_(TPL_MIMES_[p.mime_type] === 'xlsx' || TPL_MIMES_[p.mime_type] === 'xls' ? p.sheets : null);
 
-  var ex = findOne_('Operations', 'operation_id', ctx.req.operation_id);
-  if (ex) return withWriteLock_(function () { return existingOpResponse_(ctx, ex, payloadHash_(ctx)); });
+  var prev = opPrev_(ctx);
+  if (prev) return prev;
   assertNewId_('TplFiles', 'tpl_id', p.tpl_id);
   assertNewId_('Documents', 'document_id', p.document_id);
 
@@ -162,7 +162,7 @@ function tplUpload_(ctx) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);

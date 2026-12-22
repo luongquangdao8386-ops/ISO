@@ -426,7 +426,7 @@ function ncrLinkCapaWrite_(ncrId, capaId) {
   if (!ncrCapaFree_(cur)) throw validationError_([fieldError_('ncr_id', 'NCR_HAS_CAPA')]);
   var row = clone_(cur); delete row.__row;
   row.capa_id = capaId;
-  return { sheet: 'Ncrs', mode: 'update', row: row };
+  return { sheet: 'Ncrs', mode: 'update', row: row, noVer: true };
 }
 
 /* ---------------- Đồng bộ (13_sync.js) ---------------- */

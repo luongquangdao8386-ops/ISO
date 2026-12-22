@@ -78,7 +78,8 @@ function bgSet_(ctx) {
       audit({ rev: rev, bytes: bytes.length, mime_type: p.mime_type });
     });
   } catch (e) {
-    trashQuietly_(file);
+    // Đứt sau khi đã trỏ sang tệp mới: giữ tệp mới, bỏ nó là mất ảnh đang dùng (d4.9)
+    if (settingCell_(key + '_file_id') !== file.getId()) trashQuietly_(file);
     throw e;
   }
   if (oldId && oldId !== file.getId()) { try { trashQuietly_(DriveApp.getFileById(oldId)); } catch (e2) { /* bỏ qua */ } }

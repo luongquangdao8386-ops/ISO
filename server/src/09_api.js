@@ -256,16 +256,23 @@ function loginWithBootstrap_(req, data) {
   return out;
 }
 
+/** Lỗi không liên quan tới việc thao tác đã ghi hay chưa: trả luôn */
+var NO_REPLAY_CODES_ = { SERVER_BUSY: 1, SYSTEM_MAINTENANCE: 1, SYSTEM_NOT_READY: 1, OPERATION_ID_REUSED: 1, RECOVERY_REQUIRED: 1, REAUTH_REQUIRED: 1, AUTH_REQUIRED: 1 };
+
+function replayAfterError_(ctx) {
+  try { return opPrev_(ctx); } catch (e) { return null; }
+}
+
 function dispatchInner_(req, viaPush) {
   if (typeof req.action !== 'string' || typeof req.payload !== 'object' || req.payload === null || Array.isArray(req.payload)) {
     throw validationError_([fieldError_('action', 'REQUIRED')]);
   }
   if (req.api_contract_version !== API_CONTRACT_VERSION) throw apiError_('CLIENT_UPDATE_REQUIRED');
-  var def = ACTION_REGISTRY[req.action];
+  var def = own_(ACTION_REGISTRY, req.action);
   if (!def) throw apiError_('FORBIDDEN');
-  if (!HANDLERS_[req.action]) throw apiError_('FEATURE_NOT_ENABLED');
+  if (!own_(HANDLERS_, req.action)) throw apiError_('FEATURE_NOT_ENABLED');
   if (req.action !== 'system.health' && req.action !== 'system.getPublicState') {
-    if (cmpVersion_(req.app_version, setting_('min_client_version')) < 0) throw apiError_('CLIENT_UPDATE_REQUIRED');
+    if (cmpAppVersion_(req.app_version, setting_('min_client_version')) < 0) throw apiError_('CLIENT_UPDATE_REQUIRED');
     if (!isUuidV4_(req.device_id)) throw validationError_([fieldError_('device_id', 'ID_INVALID')]);
   }
   if (sysProps_().maintenance_mode && !MAINTENANCE_ALLOW_[req.action]) throw apiError_('SYSTEM_MAINTENANCE');
@@ -278,11 +285,19 @@ function dispatchInner_(req, viaPush) {
   var ctx = requireSession_(req, req.action);
   if (def.write && !isUuidV4_(req.operation_id)) throw validationError_([fieldError_('operation_id', 'ID_INVALID')]);
   ctx.auth = authorize_(ctx, req.action);
-  if (PRECHECK_[req.action]) PRECHECK_[req.action](ctx);
-  // Hỏi lại PIN sau khi đã biết người dùng có quyền (không hỏi PIN người không có quyền)
-  if (def.net === 'pin' && !verifyReauth_(ctx, req.reauth_token)) throw apiError_('REAUTH_REQUIRED');
   ctx.viaPush = !!viaPush;
-  var out = HANDLERS_[req.action](ctx);
+  var out;
+  try {
+    if (PRECHECK_[req.action]) PRECHECK_[req.action](ctx);
+    // Hỏi lại PIN sau khi đã biết người dùng có quyền (không hỏi PIN người không có quyền)
+    if (def.net === 'pin' && !verifyReauth_(ctx, req.reauth_token)) throw apiError_('REAUTH_REQUIRED');
+    out = HANDLERS_[req.action](ctx);
+  } catch (e) {
+    // Gửi lại một thao tác đã lưu (không nhận được phản hồi lần trước): bước kiểm trước khi ghi thấy dữ liệu đã đổi bởi chính nó nên báo
+    // trạng thái không hợp lệ / hết quyền — trả kết quả đã lưu (hoặc ghi nốt phần dở) thay vì báo lỗi (d4.9)
+    out = def.write && e && e.apiCode && !NO_REPLAY_CODES_[e.apiCode] ? replayAfterError_(ctx) : null;
+    if (!out) throw e;
+  }
   if (out && out.__envelope) return out.__envelope; // sync.push: phản hồi giống action gốc
   var env = out && out.state === 'COMMITTED' && out.ok ? envelope_(req, out)
     : envelope_(req, { ok: true, code: 'OK', data: out, sync_cursor: out && out.sync_cursor ? String(out.sync_cursor) : null });

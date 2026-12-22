@@ -149,7 +149,7 @@ function lockedCapaAct_(ctx, id) {
 /** Ghi lại phiếu (không tăng record_version) để phiếu có sync_revision mới: app nhận lại phiếu khi hành động đổi (tiến độ, người phụ trách
  *  hành động ở bộ phận khác mới thấy phiếu) */
 function capaTouch_(capaRow) {
-  return { sheet: 'Capas', mode: 'update', row: capaRow };
+  return { sheet: 'Capas', mode: 'update', row: capaRow, noVer: true };
 }
 
 function capaResult_(ctx, row, extra) {

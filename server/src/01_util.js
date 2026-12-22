@@ -245,3 +245,24 @@ function isTestEnv_() {
 function cache_() {
   return CacheService.getScriptCache();
 }
+
+/**
+ * Tra bảng bằng chữ người gửi: chỉ nhận khóa có thật trong bảng. {}['constructor'], ['toString']… luôn có giá trị sẵn của JavaScript nên
+ * `if (!BẢNG[chữ])` tưởng là hợp lệ (d4.9).
+ */
+function own_(map, key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
+/** '1.0.0' hoặc '1.0.0-d4.9' → 5 số; sai dạng → null */
+function appVersionParts_(v) {
+  var m = /^(\d+)\.(\d+)\.(\d+)(?:-d(\d+)\.(\d+))?$/.exec(String(v || ''));
+  return m ? m.slice(1).map(function (x) { return Number(x || 0); }) : null;
+}
+
+/** So hai phiên bản app kể cả phần -dX.Y (cmpVersion_ bỏ phần đó, mà mọi bản tới nay đều là 1.0.0-d…); sai dạng coi như cũ nhất */
+function cmpAppVersion_(a, b) {
+  var pa = appVersionParts_(a) || [0, 0, 0, 0, 0], pb = appVersionParts_(b) || [0, 0, 0, 0, 0];
+  for (var i = 0; i < 5; i++) if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  return 0;
+}

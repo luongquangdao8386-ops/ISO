@@ -761,7 +761,7 @@ function reportCreateRun_(ctx, p) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);
@@ -813,6 +813,7 @@ function reportSave_(ctx) {
   if (!isUuidV4_(p.report_run_id)) throw validationError_([fieldError_('report_run_id', 'ID_INVALID')]);
   if (['PDF', 'XLSX'].indexOf(p.format) < 0) throw validationError_([fieldError_('format', 'INVALID_VALUE')]);
   ensureReportSchema_();
+  try { opPrev_(ctx); } catch (e) { /* cùng mã thao tác cho lần tải khác: cứ đọc báo cáo đã lưu */ } // lần trước đứt giữa chừng: ghi nốt trước khi đọc
   var run = findOne_('ReportRuns', 'report_run_id', p.report_run_id);
   if (run) {
     if (!reportRunVisible_(ctx.user, run)) throw apiError_('FORBIDDEN');

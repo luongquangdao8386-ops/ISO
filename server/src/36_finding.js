@@ -306,7 +306,7 @@ function findingLinkCapaWrite_(findingId, capaId) {
   if (findingCapa_(cur)) throw validationError_([fieldError_('finding_id', 'AUDIT_FINDING_HAS_CAPA')]);
   var row = clone_(cur); delete row.__row;
   row.capa_id = capaId;
-  return { sheet: 'AuditFindings', mode: 'update', row: row };
+  return { sheet: 'AuditFindings', mode: 'update', row: row, noVer: true };
 }
 
 /* ---------------- Báo cáo (27_reports.js loại AUDIT, form REPORT) ---------------- */

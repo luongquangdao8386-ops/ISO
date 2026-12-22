@@ -107,10 +107,9 @@ function fillPendingField_(sheet, r, f, actorId, opId) {
     var upd = { i18n_meta: meta };
     if (sheetSchema_(sheet).cols.indexOf('sync_revision') >= 0) upd.sync_revision = rev;
     upd[f + '_' + tgt] = tr.text;
-    writeCells_(sheet, rn, upd);
     var su = { sync_revision: ['INT', rev] };
     su['table_rev.' + sheet] = ['INT', rev];
-    stateWrite_(st, su, actorId);
+    commitRows_(st, su, actorId, function () { writeCells_(sheet, rn, upd); });
     writeAudit_({ user_id: actorId, action: 'i18n.machineTranslate', entity_type: sheet, entity_id: r[key], before_json: null, after_json: { field: f, state: tr.state }, operation_id: opId || '', auth_basis: actorId === SYSTEM_USER ? 'SYSTEM' : 'ROLE_LEVEL' });
     return true;
   });
@@ -124,6 +123,8 @@ function runBackgroundJobs() {
   autoMigrate_();
   // Xóa sạch (4c): tệp còn lại chưa kịp bỏ vào thùng rác
   try { resetTrashLeftover_(t0); } catch (e) { log_('resetTrashLeftover_: ' + (e && e.message)); }
+  // Thao tác đứt giữa chừng mà điện thoại không gửi lại (d4.9)
+  try { var stale = resumeStaleOps_(); if (stale) log_('resumeStaleOps_: ghi nốt ' + stale + ' thao tác dở.'); } catch (e) { log_('resumeStaleOps_: ' + (e && e.message)); }
   if (!mtEnabled_()) { recordTriggerRun_('runBackgroundJobs', t0); return; }
   var done = 0;
   Object.keys(MT_SHEETS_).forEach(function (sheet) {

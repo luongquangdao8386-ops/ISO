@@ -111,7 +111,10 @@ function tableCache_(names, st) {
     names.forEach(function (n) { var m = Number(metas[keys[n]] || 0); for (var i = 0; i < m; i++) need.push(keys[n] + ':' + i); });
     if (need.length) chunks = c.getAll(need) || {};
   } catch (e) { metas = {}; chunks = {}; }
+  var bigs = {};
   return {
+    /** Bảng quá lớn để đệm (đọc Sheets mỗi lần): sync.bootstrap gửi trang lớn hơn cho bảng này, đỡ đọc lại cả bảng mỗi trang */
+    big: function (n) { return !!bigs[keys[n] || tblKey_(n, st)]; },
     rows: function (n) {
       var k = keys[n] || tblKey_(n, st);
       var m = Number(metas[k] || 0);
@@ -125,12 +128,18 @@ function tableCache_(names, st) {
         var js = JSON.stringify(rows);
         if (js.length <= TBL_CHUNK_ * TBL_MAX_CHUNKS_) {
           var put = {}, cnt = 0;
-          for (var j = 0; j < js.length; j += TBL_CHUNK_) put[k + ':' + (cnt++)] = js.slice(j, j + TBL_CHUNK_);
+          // Không cắt giữa cặp surrogate (emoji = 2 đơn vị UTF-16): nửa cặp lưu vào đệm có thể thành '?' khi đọc lại
+          for (var j = 0; j < js.length;) {
+            var e = Math.min(js.length, j + TBL_CHUNK_);
+            if (e < js.length && /[\uD800-\uDBFF]/.test(js.charAt(e - 1))) e--;
+            put[k + ':' + (cnt++)] = js.slice(j, e);
+            j = e;
+          }
           put[k] = String(cnt);
           c.putAll(put, 21600);
           metas[k] = String(cnt);
           Object.keys(put).forEach(function (pk) { if (pk !== k) chunks[pk] = put[pk]; });
-        }
+        } else bigs[k] = true;
       } catch (e2) { /* đầy đệm: bỏ qua */ }
       return rows;
     }
@@ -174,8 +183,9 @@ function findOne_(name, col, value) {
   return readRowAt_(name, rows[0]);
 }
 
+/** Mọi dòng có ô `col` = `value`, đọc theo khối dòng liền nhau (không đọc từng dòng một) */
 function findAll_(name, col, value) {
-  return findRowNums_(name, col, value).map(function (r) { return readRowAt_(name, r); });
+  return readRowsByNums_(name, findRowNums_(name, col, value));
 }
 
 function ensureRows_(sheet, needLastRow, name) {
@@ -262,8 +272,18 @@ function stateGet_(st, key, def) {
   return Object.prototype.hasOwnProperty.call(st.map, key) ? st.map[key] : def;
 }
 
-/** Ghi nhiều khóa SystemState; khóa mới thêm dòng. updates: {key: [type, value]} */
+/**
+ * Ghi nhiều khóa SystemState; khóa mới thêm dòng. updates: {key: [type, value]}. sync_revision (mốc chung) luôn ghi sau cùng: máy khác hỏi
+ * thay đổi đúng lúc này mà thấy mốc chung đã nâng, mốc bảng (table_rev) thì chưa, sẽ nhảy qua các dòng vừa ghi và không bao giờ hỏi lại (d4.9).
+ */
 function stateWrite_(st, updates, by) {
+  if (updates.sync_revision && st.rows.sync_revision && Object.keys(updates).length > 1) {
+    var rest = {};
+    Object.keys(updates).forEach(function (k) { if (k !== 'sync_revision') rest[k] = updates[k]; });
+    stateWrite_(st, rest, by);
+    stateWrite_(st, { sync_revision: updates.sync_revision }, by);
+    return;
+  }
   var nowIso = isoVN_(now_());
   var inserts = [];
   Object.keys(updates).forEach(function (k) {
@@ -376,5 +396,71 @@ function readRowsByNums_(name, nums) {
     var vals = sheet.getRange(b.start, 1, b.end - b.start + 1, h.cols.length).getValues();
     vals.forEach(function (r, i) { out.push(rowToObj_(name, h, r, b.start + i)); });
   });
+  return out;
+}
+
+/** Ghi nhiều dòng liền nhau từ dòng start, một lượt gọi Sheets */
+function writeRowBlock_(name, start, objs) {
+  if (objs.length === 1) { writeRow_(name, start, objs[0]); return; }
+  var h = hdr_(name);
+  sh_(name).getRange(start, 1, objs.length, h.cols.length).setValues(objs.map(function (o) { return objToRow_(name, h, o); }));
+}
+
+/**
+ * Xóa hẳn các dòng có ô `col` thuộc `values` (đọc một-hai cột, xóa từng khối dòng liền nhau từ dưới lên).
+ * Dùng dưới khóa ghi. Trả số dòng đã xóa.
+ */
+function deleteWhere_(name, col, values) {
+  if (!values || !values.length) return 0;
+  var sheet = sh_(name);
+  var last = sheet.getLastRow();
+  if (last < 2) return 0;
+  var h = hdr_(name);
+  var ci = h.idx[col], ki = h.idx[sheetSchema_(name).key];
+  if (ci === undefined) throw new Error('Unknown column ' + name + '.' + col);
+  var want = {};
+  values.forEach(function (v) { want[String(v)] = true; });
+  var vals = sheet.getRange(2, ci + 1, last - 1, 1).getValues();
+  var keys = ci === ki ? vals : sheet.getRange(2, ki + 1, last - 1, 1).getValues();
+  var blocks = [];
+  for (var i = 0; i < vals.length; i++) {
+    var k = keys[i][0];
+    if (k === '' || k === null || !want[String(vals[i][0])]) continue;
+    var b = blocks[blocks.length - 1], rn = i + 2;
+    if (b && rn === b.end + 1) b.end = rn; else blocks.push({ start: rn, end: rn });
+  }
+  if (!blocks.length) return 0;
+  // Sheets không cho xóa hết mọi dòng dưới tiêu đề: luôn để lại dòng trống ở cuối
+  if (sheet.getMaxRows() <= last) ensureRows_(sheet, last + 1, name);
+  var n = 0;
+  for (var j = blocks.length - 1; j >= 0; j--) {
+    sheet.deleteRows(blocks[j].start, blocks[j].end - blocks[j].start + 1);
+    n += blocks[j].end - blocks[j].start + 1;
+  }
+  return n;
+}
+
+/** Đọc vài cột của mọi dòng có khóa (nhẹ hơn readRows_ với bảng có cột JSON lớn như Runs). Trả [{__row, cột…}] */
+function readCols_(name, cols) {
+  var sheet = sh_(name);
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var h = hdr_(name);
+  var types = sheetSchema_(name).types;
+  var key = sheetSchema_(name).key;
+  var list = [key].concat(cols.filter(function (c) { return c !== key; }));
+  var data = {};
+  list.forEach(function (c) {
+    var ci = h.idx[c];
+    data[c] = ci === undefined ? null : sheet.getRange(2, ci + 1, last - 1, 1).getValues();
+  });
+  var out = [];
+  for (var i = 0; i < last - 1; i++) {
+    var kv = data[key][i][0];
+    if (kv === '' || kv === null) continue;
+    var o = { __row: i + 2 };
+    list.forEach(function (c) { o[c] = data[c] ? fromCell_(types[c] || 'STRING', data[c][i][0]) : null; });
+    out.push(o);
+  }
   return out;
 }

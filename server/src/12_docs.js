@@ -63,15 +63,19 @@ function docUpload_(ctx) {
   var p = ctx.req.payload || {};
   var errs = [];
   if (!isUuidV4_(p.document_id)) errs.push(fieldError_('document_id', 'ID_INVALID'));
-  var et = DOC_ENTITY_SHEETS_[p.entity_type];
+  var et = own_(DOC_ENTITY_SHEETS_, p.entity_type);
   if (!et) errs.push(fieldError_('entity_type', 'INVALID_VALUE'));
   if (!isUuidV4_(p.entity_id)) errs.push(fieldError_('entity_id', 'ID_INVALID'));
-  var kinds = DOC_KIND_MIMES_[p.kind];
+  var kinds = own_(DOC_KIND_MIMES_, p.kind);
   if (!kinds || (et && et.kinds.indexOf(p.kind) < 0)) errs.push(fieldError_('kind', 'INVALID_VALUE'));
   else if (kinds.indexOf(p.mime_type) < 0) errs.push(fieldError_('mime_type', 'FILE_TYPE'));
   if (typeof p.content_b64 !== 'string' || !p.content_b64) errs.push(fieldError_('content_b64', 'REQUIRED'));
   if (Number(ctx.req.expected_version || 0) !== 0) errs.push(fieldError_('expected_version', 'INVALID_VALUE'));
   if (errs.length) throw validationError_(errs);
+  // Đã có thao tác này → không tạo thêm tệp. Hỏi trước khi kiểm quyền / trạng thái: ảnh đã lưu mà mất phản hồi, phiếu đóng trước khi điện thoại
+  // gửi lại thì vẫn là đã lưu (d4.9)
+  var prev = opPrev_(ctx);
+  if (prev) return prev;
   var isNcr = p.entity_type === 'NCR';
   var isCapa = p.entity_type === 'CAPA' || isNcr; // phiếu có mã riêng, không gắn biểu (khắc phục, sản phẩm không phù hợp)
   var isRec = p.entity_type === 'RECORD' || isCapa; // ảnh / tệp gắn thêm vào danh sách files_json (hồ sơ, phiếu khắc phục, phiếu NC)
@@ -108,9 +112,6 @@ function docUpload_(ctx) {
     if (entity.state !== 'DRAFT') throw validationError_([fieldError_('state', 'STATUS_INVALID')]);
   }
 
-  // Đã có thao tác này → không tạo thêm tệp
-  var ex = findOne_('Operations', 'operation_id', ctx.req.operation_id);
-  if (ex) return withWriteLock_(function () { return existingOpResponse_(ctx, ex, payloadHash_(ctx)); });
   if (findRowNums_('Documents', 'document_id', p.document_id).length) throw validationError_([fieldError_('document_id', 'ID_EXISTS')]);
   if (isRec && (entity.files_json || []).length >= maxFiles) throw validationError_([fieldError_('content_b64', 'TOO_MANY_FILES')]);
 
@@ -190,7 +191,7 @@ function docUpload_(ctx) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);

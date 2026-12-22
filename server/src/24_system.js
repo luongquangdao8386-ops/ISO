@@ -122,14 +122,23 @@ function writeSetting_(key, value, by) {
   var cell = def[1] === 'JSON' ? JSON.stringify(value) : (def[1] === 'BOOL' ? (value ? 'true' : 'false') : String(value));
   var rn = findRowNums_('Settings', 'setting_key', key)[0];
   var nowIso = isoVN_(now_());
-  if (rn) writeCells_('Settings', rn, { value: cell, updated_at: nowIso, updated_by: by });
-  else insertRows_('Settings', [Object.assign(settingRow_(def), { value: cell, updated_by: by })]);
   // Cài đặt gửi xuống app nằm trong bootstrap: tăng mốc để app tải lại
   var st = readState_();
   var rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
-  stateWrite_(st, { sync_revision: ['INT', rev], 'table_rev.Settings': ['INT', rev], settings_rev: ['INT', rev] }, by);
-  cache_().remove('cfg:settings');
-  DB_.settings = null;
+  try {
+    commitRows_(st, { settings_rev: ['INT', rev], 'table_rev.Settings': ['INT', rev], sync_revision: ['INT', rev] }, by, function () {
+      if (rn) writeCells_('Settings', rn, { value: cell, updated_at: nowIso, updated_by: by });
+      else insertRows_('Settings', [Object.assign(settingRow_(def), { value: cell, updated_by: by })]);
+    });
+  } finally {
+    cache_().remove('cfg:settings');
+    DB_.settings = null;
+  }
+}
+
+/** Giá trị cài đặt đọc thẳng từ sheet (không qua đệm); không đọc được thì trả null */
+function settingCell_(key) {
+  try { var r = findOne_('Settings', 'setting_key', key); return r ? String(r.value || '') : ''; } catch (e) { return null; }
 }
 
 /** settings.edit {changes: {key: value}, reason} — Quản trị, PIN */

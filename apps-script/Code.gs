@@ -580,6 +580,27 @@ function cache_() {
   return CacheService.getScriptCache();
 }
 
+/**
+ * Tra bảng bằng chữ người gửi: chỉ nhận khóa có thật trong bảng. {}['constructor'], ['toString']… luôn có giá trị sẵn của JavaScript nên
+ * `if (!BẢNG[chữ])` tưởng là hợp lệ (d4.9).
+ */
+function own_(map, key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
+/** '1.0.0' hoặc '1.0.0-d4.9' → 5 số; sai dạng → null */
+function appVersionParts_(v) {
+  var m = /^(\d+)\.(\d+)\.(\d+)(?:-d(\d+)\.(\d+))?$/.exec(String(v || ''));
+  return m ? m.slice(1).map(function (x) { return Number(x || 0); }) : null;
+}
+
+/** So hai phiên bản app kể cả phần -dX.Y (cmpVersion_ bỏ phần đó, mà mọi bản tới nay đều là 1.0.0-d…); sai dạng coi như cũ nhất */
+function cmpAppVersion_(a, b) {
+  var pa = appVersionParts_(a) || [0, 0, 0, 0, 0], pb = appVersionParts_(b) || [0, 0, 0, 0, 0];
+  for (var i = 0; i < 5; i++) if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  return 0;
+}
+
 // ===== 02_schema.js =====
 /* 02_schema: sheet và cột của app ISO */
 
@@ -985,7 +1006,10 @@ function tableCache_(names, st) {
     names.forEach(function (n) { var m = Number(metas[keys[n]] || 0); for (var i = 0; i < m; i++) need.push(keys[n] + ':' + i); });
     if (need.length) chunks = c.getAll(need) || {};
   } catch (e) { metas = {}; chunks = {}; }
+  var bigs = {};
   return {
+    /** Bảng quá lớn để đệm (đọc Sheets mỗi lần): sync.bootstrap gửi trang lớn hơn cho bảng này, đỡ đọc lại cả bảng mỗi trang */
+    big: function (n) { return !!bigs[keys[n] || tblKey_(n, st)]; },
     rows: function (n) {
       var k = keys[n] || tblKey_(n, st);
       var m = Number(metas[k] || 0);
@@ -999,12 +1023,18 @@ function tableCache_(names, st) {
         var js = JSON.stringify(rows);
         if (js.length <= TBL_CHUNK_ * TBL_MAX_CHUNKS_) {
           var put = {}, cnt = 0;
-          for (var j = 0; j < js.length; j += TBL_CHUNK_) put[k + ':' + (cnt++)] = js.slice(j, j + TBL_CHUNK_);
+          // Không cắt giữa cặp surrogate (emoji = 2 đơn vị UTF-16): nửa cặp lưu vào đệm có thể thành '?' khi đọc lại
+          for (var j = 0; j < js.length;) {
+            var e = Math.min(js.length, j + TBL_CHUNK_);
+            if (e < js.length && /[\uD800-\uDBFF]/.test(js.charAt(e - 1))) e--;
+            put[k + ':' + (cnt++)] = js.slice(j, e);
+            j = e;
+          }
           put[k] = String(cnt);
           c.putAll(put, 21600);
           metas[k] = String(cnt);
           Object.keys(put).forEach(function (pk) { if (pk !== k) chunks[pk] = put[pk]; });
-        }
+        } else bigs[k] = true;
       } catch (e2) { /* đầy đệm: bỏ qua */ }
       return rows;
     }
@@ -1048,8 +1078,9 @@ function findOne_(name, col, value) {
   return readRowAt_(name, rows[0]);
 }
 
+/** Mọi dòng có ô `col` = `value`, đọc theo khối dòng liền nhau (không đọc từng dòng một) */
 function findAll_(name, col, value) {
-  return findRowNums_(name, col, value).map(function (r) { return readRowAt_(name, r); });
+  return readRowsByNums_(name, findRowNums_(name, col, value));
 }
 
 function ensureRows_(sheet, needLastRow, name) {
@@ -1136,8 +1167,18 @@ function stateGet_(st, key, def) {
   return Object.prototype.hasOwnProperty.call(st.map, key) ? st.map[key] : def;
 }
 
-/** Ghi nhiều khóa SystemState; khóa mới thêm dòng. updates: {key: [type, value]} */
+/**
+ * Ghi nhiều khóa SystemState; khóa mới thêm dòng. updates: {key: [type, value]}. sync_revision (mốc chung) luôn ghi sau cùng: máy khác hỏi
+ * thay đổi đúng lúc này mà thấy mốc chung đã nâng, mốc bảng (table_rev) thì chưa, sẽ nhảy qua các dòng vừa ghi và không bao giờ hỏi lại (d4.9).
+ */
 function stateWrite_(st, updates, by) {
+  if (updates.sync_revision && st.rows.sync_revision && Object.keys(updates).length > 1) {
+    var rest = {};
+    Object.keys(updates).forEach(function (k) { if (k !== 'sync_revision') rest[k] = updates[k]; });
+    stateWrite_(st, rest, by);
+    stateWrite_(st, { sync_revision: updates.sync_revision }, by);
+    return;
+  }
   var nowIso = isoVN_(now_());
   var inserts = [];
   Object.keys(updates).forEach(function (k) {
@@ -1250,6 +1291,72 @@ function readRowsByNums_(name, nums) {
     var vals = sheet.getRange(b.start, 1, b.end - b.start + 1, h.cols.length).getValues();
     vals.forEach(function (r, i) { out.push(rowToObj_(name, h, r, b.start + i)); });
   });
+  return out;
+}
+
+/** Ghi nhiều dòng liền nhau từ dòng start, một lượt gọi Sheets */
+function writeRowBlock_(name, start, objs) {
+  if (objs.length === 1) { writeRow_(name, start, objs[0]); return; }
+  var h = hdr_(name);
+  sh_(name).getRange(start, 1, objs.length, h.cols.length).setValues(objs.map(function (o) { return objToRow_(name, h, o); }));
+}
+
+/**
+ * Xóa hẳn các dòng có ô `col` thuộc `values` (đọc một-hai cột, xóa từng khối dòng liền nhau từ dưới lên).
+ * Dùng dưới khóa ghi. Trả số dòng đã xóa.
+ */
+function deleteWhere_(name, col, values) {
+  if (!values || !values.length) return 0;
+  var sheet = sh_(name);
+  var last = sheet.getLastRow();
+  if (last < 2) return 0;
+  var h = hdr_(name);
+  var ci = h.idx[col], ki = h.idx[sheetSchema_(name).key];
+  if (ci === undefined) throw new Error('Unknown column ' + name + '.' + col);
+  var want = {};
+  values.forEach(function (v) { want[String(v)] = true; });
+  var vals = sheet.getRange(2, ci + 1, last - 1, 1).getValues();
+  var keys = ci === ki ? vals : sheet.getRange(2, ki + 1, last - 1, 1).getValues();
+  var blocks = [];
+  for (var i = 0; i < vals.length; i++) {
+    var k = keys[i][0];
+    if (k === '' || k === null || !want[String(vals[i][0])]) continue;
+    var b = blocks[blocks.length - 1], rn = i + 2;
+    if (b && rn === b.end + 1) b.end = rn; else blocks.push({ start: rn, end: rn });
+  }
+  if (!blocks.length) return 0;
+  // Sheets không cho xóa hết mọi dòng dưới tiêu đề: luôn để lại dòng trống ở cuối
+  if (sheet.getMaxRows() <= last) ensureRows_(sheet, last + 1, name);
+  var n = 0;
+  for (var j = blocks.length - 1; j >= 0; j--) {
+    sheet.deleteRows(blocks[j].start, blocks[j].end - blocks[j].start + 1);
+    n += blocks[j].end - blocks[j].start + 1;
+  }
+  return n;
+}
+
+/** Đọc vài cột của mọi dòng có khóa (nhẹ hơn readRows_ với bảng có cột JSON lớn như Runs). Trả [{__row, cột…}] */
+function readCols_(name, cols) {
+  var sheet = sh_(name);
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var h = hdr_(name);
+  var types = sheetSchema_(name).types;
+  var key = sheetSchema_(name).key;
+  var list = [key].concat(cols.filter(function (c) { return c !== key; }));
+  var data = {};
+  list.forEach(function (c) {
+    var ci = h.idx[c];
+    data[c] = ci === undefined ? null : sheet.getRange(2, ci + 1, last - 1, 1).getValues();
+  });
+  var out = [];
+  for (var i = 0; i < last - 1; i++) {
+    var kv = data[key][i][0];
+    if (kv === '' || kv === null) continue;
+    var o = { __row: i + 2 };
+    list.forEach(function (c) { o[c] = data[c] ? fromCell_(types[c] || 'STRING', data[c][i][0]) : null; });
+    out.push(o);
+  }
   return out;
 }
 
@@ -2414,7 +2521,23 @@ function writeAudit_(a) {
   }]);
 }
 
-/** Phản hồi khi operation_id đã có (3.15) */
+/**
+ * Kết quả lưu vào Operations.result_json — một ô Sheets tối đa 50 000 ký tự. Trước d4.9: kết quả kèm danh sách dài (thêm 40+ câu checklist)
+ * vượt ô → lỗi máy chủ SAU KHI đã ghi dữ liệu. Kết quả lớn: chỉ giữ trường đơn (mã, phiên bản…), bỏ bản ghi/danh sách (app lấy lại qua
+ * đồng bộ); phản hồi lần đầu vẫn đủ.
+ */
+var OP_RESULT_MAX_ = 45000;
+function opResultStr_(result) {
+  var s = JSON.stringify(result === undefined ? null : result);
+  if (s.length <= OP_RESULT_MAX_) return s;
+  var o = { too_large: true };
+  Object.keys(result).forEach(function (k) { var v = result[k]; if (v === null || typeof v !== 'object') o[k] = v; });
+  if (result.record && JSON.stringify(result.record).length < 30000) o.record = result.record;
+  s = JSON.stringify(o);
+  return s.length <= OP_RESULT_MAX_ ? s : JSON.stringify({ too_large: true });
+}
+
+/** Phản hồi khi operation_id đã có (3.15); null khi lần trước đứt mà chưa ghi dòng nào (đã bỏ dòng dở, chạy lại từ đầu) */
 function existingOpResponse_(ctx, ex, hash) {
   if (ex.user_id !== ctx.user.user_id || ex.payload_hash !== hash || ex.action !== ctx.req.action) {
     throw apiError_('OPERATION_ID_REUSED');
@@ -2423,16 +2546,48 @@ function existingOpResponse_(ctx, ex, hash) {
     var data = ex.result_json || null;
     return { ok: true, code: 'DUPLICATE_OPERATION', state: 'COMMITTED', data: data, record_version: data ? data.record_version : null };
   }
-  if (ex.state === 'PREPARED') return replayPrepared_(ctx, ex);
+  if (ex.state === 'PREPARED') return resumePrepared_(ctx, ex); // null: lần trước chưa ghi gì → người gọi chạy lại từ đầu
   throw apiError_('RECOVERY_REQUIRED', { operation_state: ex.state });
+}
+
+/**
+ * Xếp thứ tự ghi: dòng sửa trước (đã biết số dòng thì theo số dòng, để các dòng liền nhau ghi một lượt), dòng thêm sau. applyWrites_ ghi đúng
+ * thứ tự này, opMarks_ dựa vào đó để biết lần đứt đã ghi tới đâu.
+ */
+function orderWrites_(writes) {
+  var sheets = [];
+  writes.forEach(function (w) { if (sheets.indexOf(w.sheet) < 0) sheets.push(w.sheet); });
+  var known = function (w) { return w.mode === 'update' && w.rowNum && !w.partial; };
+  var byRow = writes.filter(known).map(function (w, i) { return { w: w, i: i }; }).sort(function (a, b) {
+    return sheets.indexOf(a.w.sheet) - sheets.indexOf(b.w.sheet) || a.w.rowNum - b.w.rowNum || a.i - b.i;
+  }).map(function (x) { return x.w; });
+  return writes.filter(function (w) { return w.mode !== 'insert' && !known(w); }).concat(byRow, writes.filter(function (w) { return w.mode === 'insert'; }));
 }
 
 /**
  * Ghi các dòng của kế hoạch. Chế độ replay: bỏ qua dòng đã có/đã áp.
  * w.rowNum: số dòng đã biết (đọc dưới cùng khóa ghi) → không tìm lại; các dòng liền nhau của một sheet ghi một lần (nhập Excel 100 dòng).
+ * w.noVer: dòng ghi lại mà không tăng record_version (gắn mã phiếu liên quan, làm mới mốc đồng bộ) → khi ghi nốt, cùng phiên bản vẫn ghi.
  */
+var BULK_UPDATE_MIN_ = 6;
 function applyWrites_(writes, replay) {
-  var inserts = {}, bulk = {};
+  var inserts = {}, nUp = {}, rowOf = {}, run = null;
+  writes.forEach(function (w) { if (w.mode === 'update' && (replay || !w.rowNum)) nUp[w.sheet] = (nUp[w.sheet] || 0) + 1; });
+  var rowNum = function (w, key) {
+    if (w.rowNum && !replay) return w.rowNum;
+    var sheet = w.sheet, id = w.row[key];
+    if (nUp[sheet] < BULK_UPDATE_MIN_) return findRowNums_(sheet, key, id)[0];
+    if (!rowOf[sheet]) {
+      rowOf[sheet] = {};
+      readCols_(sheet, [key]).forEach(function (r) { if (!rowOf[sheet][r[key]]) rowOf[sheet][r[key]] = r.__row; });
+    }
+    return rowOf[sheet][id];
+  };
+  var flush = function () {
+    var r = run;
+    run = null;
+    if (r) writeRowBlock_(r.sheet, r.start, r.rows);
+  };
   writes.forEach(function (w) {
     if (w.mode === 'insert') {
       if (replay) {
@@ -2441,61 +2596,239 @@ function applyWrites_(writes, replay) {
       }
       (inserts[w.sheet] = inserts[w.sheet] || []).push(w.row);
     } else if (w.mode === 'update') {
-      if (w.rowNum && !replay && !w.partial) { (bulk[w.sheet] = bulk[w.sheet] || {})[w.rowNum] = w.row; return; }
-      var keyU = sheetSchema_(w.sheet).key;
-      var rn = findRowNums_(w.sheet, keyU, w.row[keyU])[0];
-      if (!rn) throw apiError_('RECOVERY_REQUIRED', { missing: w.sheet });
+      var rn = rowNum(w, sheetSchema_(w.sheet).key);
+      if (!rn) { flush(); throw apiError_('RECOVERY_REQUIRED', { missing: w.sheet }); }
       if (replay && w.row.record_version !== undefined) {
-        var cur = readRowAt_(w.sheet, rn);
-        if ((cur.record_version || 0) >= w.row.record_version) return;
+        var cv = Number(readRowAt_(w.sheet, rn).record_version || 0);
+        if (cv > w.row.record_version || (cv === Number(w.row.record_version) && !w.noVer)) return;
       }
-      if (w.partial) writeCells_(w.sheet, rn, w.row); else writeRow_(w.sheet, rn, w.row);
+      if (w.partial) { flush(); writeCells_(w.sheet, rn, w.row); return; }
+      if (run && run.sheet === w.sheet && rn === run.start + run.rows.length) run.rows.push(w.row);
+      else { flush(); run = { sheet: w.sheet, start: rn, rows: [w.row] }; }
     }
   });
-  Object.keys(bulk).forEach(function (s) { writeRowsBulk_(s, bulk[s]); });
+  flush();
   Object.keys(inserts).forEach(function (s) { insertRows_(s, inserts[s]); });
 }
 
-/** Ghi đè nhiều dòng theo số dòng: gom dòng liền nhau thành một lần setValues */
+/** Ghi đè nhiều dòng theo số dòng ({số dòng: dòng}): gom dòng liền nhau thành một lần ghi */
 function writeRowsBulk_(name, byRow) {
-  var h = hdr_(name);
   var nums = Object.keys(byRow).map(Number).sort(function (a, b) { return a - b; });
-  var sheet = sh_(name);
-  var i = 0;
-  while (i < nums.length) {
+  for (var i = 0; i < nums.length;) {
     var j = i;
     while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
-    var vals = [];
-    for (var k = i; k <= j; k++) vals.push(objToRow_(name, h, byRow[nums[k]]));
-    sheet.getRange(nums[i], 1, vals.length, h.cols.length).setValues(vals);
+    writeRowBlock_(name, nums[i], nums.slice(i, j + 1).map(function (n) { return byRow[n]; }));
     i = j + 1;
   }
 }
 
-function replayPrepared_(ctx, ex) {
-  var intent = ex.intent_json;
-  if (!intent || !intent.writes) throw apiError_('RECOVERY_REQUIRED', { operation_state: 'PREPARED' });
+/* ---------------- Thao tác đứt giữa chừng (d4.9) ----------------
+ * Google lỗi giữa lượt ghi → Operations còn PREPARED. App gửi lại cùng mã thao tác, máy chủ xem lần trước đã ghi tới đâu:
+ *  - chưa ghi dòng nào → bỏ dòng Operations dở, chạy lại từ đầu (kiểm lại phiên bản, mã trùng, trạng thái phiếu… theo dữ liệu bây giờ);
+ *  - đã ghi một phần / hết → ghi nốt theo ý định đã lưu, cấp mốc đồng bộ mới cho mọi dòng của thao tác để máy khác nhận được.
+ * Trước đó: luôn ghi theo ý định cũ (mất bản sửa mà báo đã lưu, máy khác không nhận được), phiếu dài thì kẹt RECOVERY_REQUIRED mãi.
+ */
+var OP_CELL_MAX_ = 48000; // một ô tối đa 50 000 ký tự
+var OP_CELLS_ = ['intent_json', 'progress_json', 'result_json']; // ý định dài chia ra 3 ô (progress_json, result_json trống khi chưa xong)
+
+/** Dấu gọn để biết đã ghi tới đâu khi không lưu đủ dòng: dòng sửa đầu + cuối, dòng thêm đầu tiên của mỗi bảng (mỗi bảng thêm bằng một lần ghi) */
+function opMarks_(writes) {
+  var mark = function (w) {
+    var k = sheetSchema_(w.sheet).key, r = w.row, up = w.mode === 'update';
+    return { s: w.sheet, k: r[k], v: up ? r.record_version : 0, t: (up ? r.updated_at : r.created_at) || '', b: (up ? r.updated_by : r.created_by) || '' };
+  };
+  var ups = writes.filter(function (w) { return w.mode === 'update' && !w.noVer && w.row.record_version !== undefined; });
+  var seen = {}, ins = [];
+  writes.forEach(function (w) { if (w.mode === 'insert' && !seen[w.sheet]) { seen[w.sheet] = true; ins.push(mark(w)); } });
+  return (ups.length ? [mark(ups[0])] : []).concat(ups.length > 1 ? [mark(ups[ups.length - 1])] : []).concat(ins);
+}
+
+/** Dòng của dấu đã được chính thao tác này ghi chưa (so người ghi + lúc ghi: người khác có thể đã ghi cùng số phiên bản) */
+function opMarkDone_(m) {
+  var cur = findOne_(m.s, sheetSchema_(m.s).key, m.k);
+  if (!cur) return false;
+  if (!m.v) return String(cur.created_at || '') === String(m.t) && String(cur.created_by || '') === String(m.b);
+  return Number(cur.record_version || 0) === Number(m.v) && String(cur.updated_at || '') === String(m.t) && String(cur.updated_by || '') === String(m.b);
+}
+
+/** Ô ý định của dòng Operations mới: {intent_json, progress_json?, result_json?} */
+function opIntentCells_(plan, su, audit) {
+  var out = {};
+  var pack = function (o) {
+    var s = JSON.stringify(o);
+    if (s.length <= OP_CELL_MAX_) { out.intent_json = s; return true; }
+    var cells = [], i = 0;
+    while (i < s.length && cells.length < OP_CELLS_.length) {
+      // Bọc thành chuỗi JSON nên dấu " dài thêm: thu khúc cho vừa ô
+      var n = Math.min(s.length - i, OP_CELL_MAX_), c;
+      while (JSON.stringify(c = s.slice(i, i + n)).length + 20 > OP_CELL_MAX_) n = Math.floor(n * 0.9);
+      cells.push(c); i += n;
+    }
+    if (i < s.length) return false;
+    cells.forEach(function (c2, j) { out[OP_CELLS_[j]] = JSON.stringify(j ? c2 : { parts: cells.length, p: c2 }); });
+    return true;
+  };
+  if (!plan.noReplay && pack({ writes: plan.writes, state: su, audit: audit, result: plan.result })) return out;
+  var lite = { no_writes: true, marks: opMarks_(plan.writes), state: su, audit: audit ? { user_id: audit.user_id, device_id: audit.device_id, action: audit.action, entity_type: audit.entity_type,
+    entity_id: audit.entity_id, operation_id: audit.operation_id, reason: audit.reason, auth_basis: audit.auth_basis } : null };
+  if (pack(Object.assign({ result: JSON.parse(opResultStr_(plan.result)) }, lite))) return out;
+  pack(lite);
+  return out;
+}
+
+/** Ý định đã lưu của dòng Operations còn PREPARED (ghép các khúc) */
+function opIntent_(ex) {
+  var it = ex.intent_json;
+  if (!it || !it.parts) return it || {};
+  try { return JSON.parse([it.p, ex.progress_json, ex.result_json].slice(0, it.parts).join('')); } catch (e) { return {}; }
+}
+
+/** NONE: lần trước chưa ghi dòng nào · PART: đã ghi một phần (hoặc không rõ) · ALL: đã ghi hết */
+function opProgress_(ex, it) {
+  var marks = it.writes ? opMarks_(it.writes) : it.marks;
+  if (marks) {
+    var done = marks.map(opMarkDone_);
+    if (!done.some(Boolean)) return 'NONE';
+    return done[done.length - 1] ? 'ALL' : 'PART';
+  }
+  // Thao tác kẹt từ trước d4.9 (dài quá hoặc có mã PIN nên không lưu ý định): xem hồ sơ chính của thao tác
+  var et = SYNC_ENTITIES_.concat([{ type: 'USER', sheet: 'Users' }, { type: 'IMPORT', sheet: 'ImportBatches' }]).filter(function (e) { return e.type === ex.entity_type; })[0];
+  if (et && ex.entity_id) {
+    var row = findOne_(et.sheet, sheetSchema_(et.sheet).key, ex.entity_id);
+    if (!row || Number(row.record_version || 0) <= Number(ex.expected_version || 0)) return 'NONE';
+  }
+  return 'PART';
+}
+
+function resumePrepared_(ctx, ex) {
+  var it = opIntent_(ex);
+  var prog = opProgress_(ex, it);
+  if (prog === 'NONE') { deleteWhere_('Operations', 'operation_id', [ex.operation_id]); return null; }
   var st = readState_();
-  applyWrites_(intent.writes, true);
+  var oldRev = Number(ex.sync_revision || 0), rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
+  // Ghi dở mà không lưu nội dung các dòng (tài khoản, thao tác quá dài): không ghi nốt được. Đưa phần đã ghi tới mọi máy rồi chạy lại từ đầu:
+  // người dùng nhận xung đột / mã đã có và sửa tiếp được, không kẹt RECOVERY_REQUIRED mãi
+  if (!it.writes && !(it.no_writes && prog === 'ALL')) {
+    var part = {};
+    Object.keys(it.state || {}).forEach(function (k) { var t = /^table_rev\.(.+)$/.exec(k); if (t) { bumpRowsRev_(t[1], oldRev, rev); part[k] = ['INT', rev]; } });
+    if (Object.keys(part).length) { part.sync_revision = ['INT', rev]; stateWrite_(st, part, ctx.user.user_id); }
+    if (it.audit) writeAudit_(it.audit);
+    deleteWhere_('Operations', 'operation_id', [ex.operation_id]);
+    return null;
+  }
+  if (it.writes) {
+    it.writes.forEach(function (w) { if (w.row && w.row.sync_revision !== undefined) w.row.sync_revision = rev; });
+    applyWrites_(it.writes, true);
+  }
   var su = {};
-  Object.keys(intent.state || {}).forEach(function (k) {
-    var v = intent.state[k];
+  Object.keys(it.state || {}).forEach(function (k) {
+    var v = it.state[k], tb = /^table_rev\.(.+)$/.exec(k);
+    // Mốc đồng bộ mới: máy khác có thể đã qua mốc cũ (thao tác khác ghi trong lúc này) nên không bao giờ hỏi lại các dòng mốc cũ
+    if (tb) { su[k] = ['INT', rev]; bumpRowsRev_(tb[1], oldRev, rev); return; }
+    if (k === 'sync_revision' || k === 'settings_rev') { su[k] = ['INT', rev]; return; }
     if (v[0] === 'INT' && Number(stateGet_(st, k, 0)) >= Number(v[1])) return;
     su[k] = v;
   });
   if (Object.keys(su).length) stateWrite_(st, su, ctx.user.user_id);
-  if (intent.audit) writeAudit_(intent.audit);
+  if (it.audit) writeAudit_(it.audit);
+  var res = it.result || null;
   writeCells_('Operations', ex.__row, {
-    state: 'COMMITTED', result_code: 'OK', committed_at: isoVN_(now_()), result_json: JSON.stringify(intent.result || null)
+    state: 'COMMITTED', result_code: 'OK', committed_at: isoVN_(now_()), sync_revision: rev, progress_json: '', result_json: opResultStr_(res)
   });
-  return { ok: true, code: 'DUPLICATE_OPERATION', state: 'COMMITTED', data: intent.result || null, record_version: intent.result ? intent.result.record_version : null };
+  return { ok: true, code: 'DUPLICATE_OPERATION', state: 'COMMITTED', data: res, record_version: res ? res.record_version : null };
+}
+
+/**
+ * Cùng operation_id đã có dòng Operations → phản hồi cũ (hoặc ghi nốt); null khi chưa có, hoặc lần trước đứt mà chưa ghi gì.
+ * Dùng cho action phải làm việc trên Drive trước khi vào executeWrite_ (tải ảnh, tệp mẫu, lưu báo cáo). Đọc lại dòng dưới khóa:
+ * lượt trước có thể vừa ghi xong trong lúc chờ khóa.
+ */
+function opPrev_(ctx) {
+  var id = ctx.req.operation_id;
+  if (!findRowNums_('Operations', 'operation_id', id).length) return null;
+  return withWriteLock_(function () {
+    var ex = findOne_('Operations', 'operation_id', id);
+    return ex ? existingOpResponse_(ctx, ex, payloadHash_(ctx)) : null;
+  });
+}
+
+/**
+ * executeWrite_ ném lỗi sau khi đã tạo tệp Drive: chỉ bỏ tệp vào thùng rác khi chắc chắn chưa dòng nào được ghi. Đã ghi một phần (hoặc
+ * không đọc được để biết) thì giữ: lần gửi lại ghi nốt theo đúng mã tệp này. Tệp thừa không hại gì, tệp mất thì không lấy lại được.
+ */
+function trashUnlessWritten_(ctx, files) {
+  try {
+    var ex = findOne_('Operations', 'operation_id', ctx.req.operation_id);
+    if (ex && (ex.state !== 'PREPARED' || opProgress_(ex, opIntent_(ex)) !== 'NONE')) return;
+  } catch (e) { return; }
+  files.forEach(trashQuietly_);
+}
+
+/** Thao tác đứt giữa chừng quá 1 giờ mà điện thoại không gửi lại; mỗi lượt trigger tối đa OP_STALE_MAX_ thao tác, mới nhất trước */
+var OP_STALE_MS_ = 3600000;
+var OP_STALE_MAX_ = 20;
+
+/**
+ * Google lỗi giữa lượt ghi rồi điện thoại gửi nó không mở lại (mất máy, xóa app): các dòng đã ghi nằm trong bảng mà máy khác không bao giờ
+ * nhận, phần còn lại (ảnh, phiếu liên quan…) không có. Trigger làm thay lần gửi lại đó: đã ghi một phần → ghi nốt; chưa ghi dòng nào → bỏ dòng dở,
+ * không tự ghi thay (điện thoại gửi lại sau này vẫn lưu bình thường). Trả số thao tác đã xong.
+ */
+function resumeStaleOps_() {
+  var cut = now_().getTime() - OP_STALE_MS_, n = 0;
+  readCols_('Operations', ['state', 'received_at']).filter(function (r) {
+    var t = parseTime_(r.received_at);
+    return r.state === 'PREPARED' && t && t.getTime() < cut;
+  }).reverse().slice(0, OP_STALE_MAX_).forEach(function (r) {
+    try {
+      withWriteLock_(function () {
+        var ex = findOne_('Operations', 'operation_id', r.operation_id);
+        if (!ex || ex.state !== 'PREPARED') return;
+        resumePrepared_({ user: { user_id: ex.user_id } }, ex);
+        n++;
+      });
+    } catch (e) { console.warn('resumeStaleOps_ ' + r.operation_id + ' ' + (e && e.apiCode || e && e.message || e)); }
+  });
+  return n;
+}
+
+/**
+ * Ghi của hệ thống không qua Operations (dịch bù, hồ sơ đọc từ M&E / Checksheet…), gọi dưới khóa ghi: writeRows() ghi dòng, rồi nâng mốc
+ * đồng bộ theo su. Google lỗi khi có thể đã ghi vài dòng: vẫn nâng mốc, không thì các dòng đó không tới máy nào (lần sau so lại thấy đã khớp
+ * nên không ghi nữa).
+ */
+function commitRows_(st, su, by, writeRows) {
+  try {
+    writeRows();
+    stateWrite_(st, su, by);
+  } catch (e) {
+    try { stateWrite_(readState_(), su, by); } catch (e2) { /* lỗi kéo dài */ }
+    throw e;
+  }
+}
+
+/** Các dòng mang mốc đồng bộ `from` → mốc `to` (ghi theo khối dòng liền nhau) */
+function bumpRowsRev_(name, from, to) {
+  if (!from || sheetSchema_(name).cols.indexOf('sync_revision') < 0) return;
+  var blocks = [];
+  readCols_(name, ['sync_revision']).forEach(function (r) {
+    if (Number(r.sync_revision || 0) !== from) return;
+    var b = blocks[blocks.length - 1];
+    if (b && r.__row === b.end + 1) b.end = r.__row; else blocks.push({ start: r.__row, end: r.__row });
+  });
+  var ci = hdr_(name).idx.sync_revision;
+  blocks.forEach(function (b) {
+    var v = [];
+    for (var i = b.start; i <= b.end; i++) v.push([to]);
+    sh_(name).getRange(b.start, ci + 1, v.length, 1).setValues(v);
+  });
 }
 
 /**
  * Thực hiện một thao tác ghi có xác nhận COMMITTED.
  * opts.build(st) chạy dưới khóa ghi, trả {writes, state, result, audit, record_version, noReplay}.
- *  - writes: [{sheet, mode:'insert'|'update', row, partial?}]
+ *  - writes: [{sheet, mode:'insert'|'update', row, partial?, rowNum?, noVer?}]
  *  - state: {khóa SystemState: [kiểu, giá trị]} (vd code_seq)
+ *  - noReplay: không lưu nội dung các dòng vào Operations (mã PIN băm, lô nhập), chỉ lưu dấu (opMarks_)
  *  - audit: {action, entity_type, entity_id, before_json, after_json, reason}
  */
 function executeWrite_(ctx, opts) {
@@ -2505,9 +2838,11 @@ function executeWrite_(ctx, opts) {
     // Bảo trì vừa bật: ghi đã qua bước kiểm ở dispatcher cũng dừng dưới khóa ghi
     if (PropertiesService.getScriptProperties().getProperty('MAINTENANCE_MODE') === 'true') throw apiError_('SYSTEM_MAINTENANCE');
     var ex = findOne_('Operations', 'operation_id', req.operation_id);
-    if (ex) return existingOpResponse_(ctx, ex, hash);
+    var prev = ex ? existingOpResponse_(ctx, ex, hash) : null;
+    if (prev) return prev;
     var st = readState_();
     var plan = opts.build(st);
+    plan.writes = orderWrites_(plan.writes);
     var rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
     var nowIso = isoVN_(now_());
     var touched = {};
@@ -2526,23 +2861,22 @@ function executeWrite_(ctx, opts) {
         operation_id: req.operation_id, reason: plan.audit.reason || '', auth_basis: plan.audit.auth_basis || authBasis_(ctx)
       };
     }
-    var intent = plan.noReplay ? { no_replay: true } : { writes: plan.writes, state: su, audit: audit, result: plan.result };
-    var intentStr = JSON.stringify(intent);
-    if (intentStr.length > 40000) intentStr = JSON.stringify({ too_large: true });
+    var cells = opIntentCells_(plan, su, audit);
+    var resultStr = opResultStr_(plan.result);
     var opRow = {
       operation_id: req.operation_id, user_id: ctx.user.user_id, device_id: isUuidV4_(req.device_id) ? req.device_id : '',
       entity_type: opts.entity_type || '', entity_id: opts.entity_id || '',
       expected_version: req.expected_version === undefined ? '' : req.expected_version, received_at: nowIso,
       state: 'PREPARED', result_code: '', sync_revision: rev, committed_at: '', dataset_epoch: sysProps_().dataset_epoch,
-      action: req.action, payload_hash: hash, intent_json: intentStr, progress_json: '', result_json: ''
+      action: req.action, payload_hash: hash, intent_json: cells.intent_json, progress_json: cells.progress_json || '', result_json: cells.result_json || ''
     };
     insertRows_('Operations', [opRow]);
     applyWrites_(plan.writes, false);
     stateWrite_(st, su, ctx.user.user_id);
     if (audit) writeAudit_(audit);
-    writeCells_('Operations', opRow.__row, {
-      state: 'COMMITTED', result_code: 'OK', committed_at: isoVN_(now_()), result_json: JSON.stringify(plan.result || null)
-    });
+    writeCells_('Operations', opRow.__row, Object.assign({
+      state: 'COMMITTED', result_code: 'OK', committed_at: isoVN_(now_()), result_json: resultStr
+    }, cells.progress_json ? { progress_json: '' } : {}));
     return { ok: true, code: 'OK', state: 'COMMITTED', data: plan.result || null, record_version: plan.record_version };
   });
 }
@@ -2759,10 +3093,9 @@ function systemWrite_(writes, audit) {
       if (sheetSchema_(w.sheet).cols.indexOf('sync_revision') >= 0) w.row.sync_revision = rev;
       touched[w.sheet] = true;
     });
-    applyWrites_(writes, false);
     var su = { sync_revision: ['INT', rev] };
     Object.keys(touched).forEach(function (s) { su['table_rev.' + s] = ['INT', rev]; });
-    stateWrite_(st, su, SYSTEM_USER);
+    commitRows_(st, su, SYSTEM_USER, function () { applyWrites_(orderWrites_(writes), false); });
     if (audit) writeAudit_({ user_id: SYSTEM_USER, action: audit.action, entity_type: audit.entity_type || '', entity_id: audit.entity_id || '', before_json: null, after_json: audit.after_json || null, auth_basis: 'SYSTEM' });
     return rev;
   });
@@ -3038,16 +3371,23 @@ function loginWithBootstrap_(req, data) {
   return out;
 }
 
+/** Lỗi không liên quan tới việc thao tác đã ghi hay chưa: trả luôn */
+var NO_REPLAY_CODES_ = { SERVER_BUSY: 1, SYSTEM_MAINTENANCE: 1, SYSTEM_NOT_READY: 1, OPERATION_ID_REUSED: 1, RECOVERY_REQUIRED: 1, REAUTH_REQUIRED: 1, AUTH_REQUIRED: 1 };
+
+function replayAfterError_(ctx) {
+  try { return opPrev_(ctx); } catch (e) { return null; }
+}
+
 function dispatchInner_(req, viaPush) {
   if (typeof req.action !== 'string' || typeof req.payload !== 'object' || req.payload === null || Array.isArray(req.payload)) {
     throw validationError_([fieldError_('action', 'REQUIRED')]);
   }
   if (req.api_contract_version !== API_CONTRACT_VERSION) throw apiError_('CLIENT_UPDATE_REQUIRED');
-  var def = ACTION_REGISTRY[req.action];
+  var def = own_(ACTION_REGISTRY, req.action);
   if (!def) throw apiError_('FORBIDDEN');
-  if (!HANDLERS_[req.action]) throw apiError_('FEATURE_NOT_ENABLED');
+  if (!own_(HANDLERS_, req.action)) throw apiError_('FEATURE_NOT_ENABLED');
   if (req.action !== 'system.health' && req.action !== 'system.getPublicState') {
-    if (cmpVersion_(req.app_version, setting_('min_client_version')) < 0) throw apiError_('CLIENT_UPDATE_REQUIRED');
+    if (cmpAppVersion_(req.app_version, setting_('min_client_version')) < 0) throw apiError_('CLIENT_UPDATE_REQUIRED');
     if (!isUuidV4_(req.device_id)) throw validationError_([fieldError_('device_id', 'ID_INVALID')]);
   }
   if (sysProps_().maintenance_mode && !MAINTENANCE_ALLOW_[req.action]) throw apiError_('SYSTEM_MAINTENANCE');
@@ -3060,11 +3400,19 @@ function dispatchInner_(req, viaPush) {
   var ctx = requireSession_(req, req.action);
   if (def.write && !isUuidV4_(req.operation_id)) throw validationError_([fieldError_('operation_id', 'ID_INVALID')]);
   ctx.auth = authorize_(ctx, req.action);
-  if (PRECHECK_[req.action]) PRECHECK_[req.action](ctx);
-  // Hỏi lại PIN sau khi đã biết người dùng có quyền (không hỏi PIN người không có quyền)
-  if (def.net === 'pin' && !verifyReauth_(ctx, req.reauth_token)) throw apiError_('REAUTH_REQUIRED');
   ctx.viaPush = !!viaPush;
-  var out = HANDLERS_[req.action](ctx);
+  var out;
+  try {
+    if (PRECHECK_[req.action]) PRECHECK_[req.action](ctx);
+    // Hỏi lại PIN sau khi đã biết người dùng có quyền (không hỏi PIN người không có quyền)
+    if (def.net === 'pin' && !verifyReauth_(ctx, req.reauth_token)) throw apiError_('REAUTH_REQUIRED');
+    out = HANDLERS_[req.action](ctx);
+  } catch (e) {
+    // Gửi lại một thao tác đã lưu (không nhận được phản hồi lần trước): bước kiểm trước khi ghi thấy dữ liệu đã đổi bởi chính nó nên báo
+    // trạng thái không hợp lệ / hết quyền — trả kết quả đã lưu (hoặc ghi nốt phần dở) thay vì báo lỗi (d4.9)
+    out = def.write && e && e.apiCode && !NO_REPLAY_CODES_[e.apiCode] ? replayAfterError_(ctx) : null;
+    if (!out) throw e;
+  }
   if (out && out.__envelope) return out.__envelope; // sync.push: phản hồi giống action gốc
   var env = out && out.state === 'COMMITTED' && out.ok ? envelope_(req, out)
     : envelope_(req, { ok: true, code: 'OK', data: out, sync_cursor: out && out.sync_cursor ? String(out.sync_cursor) : null });
@@ -3701,15 +4049,19 @@ function docUpload_(ctx) {
   var p = ctx.req.payload || {};
   var errs = [];
   if (!isUuidV4_(p.document_id)) errs.push(fieldError_('document_id', 'ID_INVALID'));
-  var et = DOC_ENTITY_SHEETS_[p.entity_type];
+  var et = own_(DOC_ENTITY_SHEETS_, p.entity_type);
   if (!et) errs.push(fieldError_('entity_type', 'INVALID_VALUE'));
   if (!isUuidV4_(p.entity_id)) errs.push(fieldError_('entity_id', 'ID_INVALID'));
-  var kinds = DOC_KIND_MIMES_[p.kind];
+  var kinds = own_(DOC_KIND_MIMES_, p.kind);
   if (!kinds || (et && et.kinds.indexOf(p.kind) < 0)) errs.push(fieldError_('kind', 'INVALID_VALUE'));
   else if (kinds.indexOf(p.mime_type) < 0) errs.push(fieldError_('mime_type', 'FILE_TYPE'));
   if (typeof p.content_b64 !== 'string' || !p.content_b64) errs.push(fieldError_('content_b64', 'REQUIRED'));
   if (Number(ctx.req.expected_version || 0) !== 0) errs.push(fieldError_('expected_version', 'INVALID_VALUE'));
   if (errs.length) throw validationError_(errs);
+  // Đã có thao tác này → không tạo thêm tệp. Hỏi trước khi kiểm quyền / trạng thái: ảnh đã lưu mà mất phản hồi, phiếu đóng trước khi điện thoại
+  // gửi lại thì vẫn là đã lưu (d4.9)
+  var prev = opPrev_(ctx);
+  if (prev) return prev;
   var isNcr = p.entity_type === 'NCR';
   var isCapa = p.entity_type === 'CAPA' || isNcr; // phiếu có mã riêng, không gắn biểu (khắc phục, sản phẩm không phù hợp)
   var isRec = p.entity_type === 'RECORD' || isCapa; // ảnh / tệp gắn thêm vào danh sách files_json (hồ sơ, phiếu khắc phục, phiếu NC)
@@ -3746,9 +4098,6 @@ function docUpload_(ctx) {
     if (entity.state !== 'DRAFT') throw validationError_([fieldError_('state', 'STATUS_INVALID')]);
   }
 
-  // Đã có thao tác này → không tạo thêm tệp
-  var ex = findOne_('Operations', 'operation_id', ctx.req.operation_id);
-  if (ex) return withWriteLock_(function () { return existingOpResponse_(ctx, ex, payloadHash_(ctx)); });
   if (findRowNums_('Documents', 'document_id', p.document_id).length) throw validationError_([fieldError_('document_id', 'ID_EXISTS')]);
   if (isRec && (entity.files_json || []).length >= maxFiles) throw validationError_([fieldError_('content_b64', 'TOO_MANY_FILES')]);
 
@@ -3828,7 +4177,7 @@ function docUpload_(ctx) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);
@@ -3933,6 +4282,9 @@ function adminNoiLaiTep() {
 /* 13_sync: sync.bootstrap, sync.changes, sync.push, sync.getOperationStatus (cùng giao thức như M&E, Checksheet)
  * Biểu/tài liệu chỉ gửi xuống trong phạm vi bộ phận của người dùng (itemVisible_); bộ phận, nhóm, điều khoản gửi đủ. */
 
+/** Đọc bảng lâu hơn hạn của trang thì vẫn gửi bản ghi thêm từng này nữa rồi mới ngắt (không thì trang rỗng lặp mãi, d4.9) */
+var SYNC_PAGE_MIN_MS_ = 4000;
+
 var SYNC_ENTITIES_ = [
   { type: 'DEPT', sheet: 'Depts' },
   { type: 'GROUP', sheet: 'Groups' },
@@ -4007,8 +4359,10 @@ function syncProject_(ctx, ent, row, aux) {
 function syncBootstrap_(ctx) {
   var p = ctx.req.payload || {};
   var pageSize = Math.min(2000, setting_('sync_page_size') || 500);
+  // Mã trang "bảng:vị trí:khóa dòng kế tiếp" (d4.9 thêm khóa): dòng bị xóa hẳn giữa hai trang làm lệch vị trí → tìm lại dòng theo khóa; dòng đó
+  // không còn thì đọc lại bảng từ đầu (app bỏ bản ghi trùng)
   var tok = String(p.page_token || '0:0').split(':');
-  var ei = Number(tok[0]) || 0, off = Number(tok[1]) || 0;
+  var ei = Number(tok[0]) || 0, off = Number(tok[1]) || 0, anchor = tok.slice(2).join(':');
   var st = readState_();
   var cursor = p.page_token && p.sync_cursor ? Number(p.sync_cursor) : Number(stateGet_(st, 'sync_revision', 0));
   var ents = syncEntities_();
@@ -4024,8 +4378,17 @@ function syncBootstrap_(ctx) {
     if (count && Date.now() - t0 > budget) { next = ei + ':0'; break; }
     var rows = tc.rows(ent.sheet);
     var list = records[ent.type] = records[ent.type] || [];
+    var key = sheetSchema_(ent.sheet).key;
+    if (off && anchor && !(rows[off] && rows[off][key] === anchor)) {
+      off = 0;
+      for (var a = 0; a < rows.length; a++) if (rows[a][key] === anchor) { off = a; break; }
+    }
+    anchor = '';
+    // Bảng quá lớn để đệm bị đọc lại cả bảng mỗi trang → trang cho bảng đó tới 2 000 dòng
+    var lim = tc.big(ent.sheet) ? Math.max(pageSize, 2000) : pageSize;
+    var n0 = count, t1 = Date.now();
     for (var i = off; i < rows.length; i++) {
-      if (count >= pageSize || Date.now() - t0 > budget) { next = ei + ':' + i; break; }
+      if (count >= lim || (count > n0 && Date.now() - t0 > budget && Date.now() - t1 > SYNC_PAGE_MIN_MS_)) { next = ei + ':' + i + ':' + rows[i][key]; break; }
       if (rows[i].archived_at) continue;
       var o = syncProject_(ctx, ent, rows[i], aux);
       if (o) { list.push(o); count++; }
@@ -4078,7 +4441,9 @@ function syncChanges_(ctx) {
   ents.forEach(function (ent) {
     var key = sheetSchema_(ent.sheet).key;
     tc.rows(ent.sheet).forEach(function (r) {
-      if (!(Number(r.sync_revision || 0) > cursor)) return;
+      // Mốc dòng lớn hơn mốc chung: thao tác khác đang ghi dở (ghi dòng trước, nâng mốc sau) → lần sau lấy trọn
+      var rr = Number(r.sync_revision || 0);
+      if (!(rr > cursor) || rr > head) return;
       var o = r.archived_at ? null : syncProject_(ctx, ent, r, aux);
       changes.push({
         entity_type: ent.type, entity_id: r[key], op: o ? 'UPSERT' : 'TOMBSTONE',
@@ -4110,7 +4475,7 @@ function syncChanges_(ctx) {
 function syncPush_(ctx) {
   var op = (ctx.req.payload || {}).op;
   if (!op || typeof op !== 'object' || typeof op.action !== 'string') throw validationError_([fieldError_('op', 'REQUIRED')]);
-  var def = ACTION_REGISTRY[op.action];
+  var def = own_(ACTION_REGISTRY, op.action);
   if (!def) throw apiError_('FORBIDDEN');
   if (def.net === 'pin') throw apiError_('REAUTH_REQUIRED');
   if (def.net !== 'offline') throw validationError_([fieldError_('op.action', 'NEEDS_NETWORK')]);
@@ -4134,10 +4499,11 @@ function syncOpStatus_(ctx) {
   if (!isUuidV4_(id)) throw validationError_([fieldError_('operation_id', 'ID_INVALID')]);
   var ex = findOne_('Operations', 'operation_id', id);
   if (!ex || ex.user_id !== ctx.user.user_id) return { operation_id: id, state: 'NOT_FOUND' };
+  // Còn PREPARED: result_json có thể đang giữ một khúc của ý định (08_ops), chưa phải kết quả
+  var res = ex.state === 'COMMITTED' ? ex.result_json || null : null;
   return {
     operation_id: id, state: ex.state, result_code: ex.result_code, action: ex.action,
-    committed_at: ex.committed_at, result: ex.result_json || null,
-    record_version: ex.result_json ? ex.result_json.record_version : null
+    committed_at: ex.committed_at, result: res, record_version: res ? res.record_version : null
   };
 }
 
@@ -5996,8 +6362,10 @@ function evPurge_() {
     var sheet = sh_('Evidence');
     var h = hdr_('Evidence');
     var last = sheet.getLastRow();
-    if (last >= 2) sheet.getRange(2, 1, last - 1, h.cols.length).clearContent();
-    if (keep.length) sheet.getRange(2, 1, keep.length, h.cols.length).setValues(keep.map(function (r) { return objToRow_('Evidence', h, r); }));
+    // Một lần ghi: dòng còn giữ dồn lên đầu, phần cuối để trống (xóa hết rồi mới ghi lại thì đứt giữa chừng là mất cả bảng, d4.9)
+    var vals = keep.map(function (r) { return objToRow_('Evidence', h, r); });
+    while (vals.length < last - 1) vals.push(h.cols.map(function () { return ''; }));
+    sheet.getRange(2, 1, vals.length, h.cols.length).setValues(vals);
     var st = readState_();
     var rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
     stateWrite_(st, { sync_revision: ['INT', rev], 'table_rev.Evidence': ['INT', rev] }, SYSTEM_USER);
@@ -7336,10 +7704,9 @@ function fillPendingField_(sheet, r, f, actorId, opId) {
     var upd = { i18n_meta: meta };
     if (sheetSchema_(sheet).cols.indexOf('sync_revision') >= 0) upd.sync_revision = rev;
     upd[f + '_' + tgt] = tr.text;
-    writeCells_(sheet, rn, upd);
     var su = { sync_revision: ['INT', rev] };
     su['table_rev.' + sheet] = ['INT', rev];
-    stateWrite_(st, su, actorId);
+    commitRows_(st, su, actorId, function () { writeCells_(sheet, rn, upd); });
     writeAudit_({ user_id: actorId, action: 'i18n.machineTranslate', entity_type: sheet, entity_id: r[key], before_json: null, after_json: { field: f, state: tr.state }, operation_id: opId || '', auth_basis: actorId === SYSTEM_USER ? 'SYSTEM' : 'ROLE_LEVEL' });
     return true;
   });
@@ -7353,6 +7720,8 @@ function runBackgroundJobs() {
   autoMigrate_();
   // Xóa sạch (4c): tệp còn lại chưa kịp bỏ vào thùng rác
   try { resetTrashLeftover_(t0); } catch (e) { log_('resetTrashLeftover_: ' + (e && e.message)); }
+  // Thao tác đứt giữa chừng mà điện thoại không gửi lại (d4.9)
+  try { var stale = resumeStaleOps_(); if (stale) log_('resumeStaleOps_: ghi nốt ' + stale + ' thao tác dở.'); } catch (e) { log_('resumeStaleOps_: ' + (e && e.message)); }
   if (!mtEnabled_()) { recordTriggerRun_('runBackgroundJobs', t0); return; }
   var done = 0;
   Object.keys(MT_SHEETS_).forEach(function (sheet) {
@@ -7801,14 +8170,23 @@ function writeSetting_(key, value, by) {
   var cell = def[1] === 'JSON' ? JSON.stringify(value) : (def[1] === 'BOOL' ? (value ? 'true' : 'false') : String(value));
   var rn = findRowNums_('Settings', 'setting_key', key)[0];
   var nowIso = isoVN_(now_());
-  if (rn) writeCells_('Settings', rn, { value: cell, updated_at: nowIso, updated_by: by });
-  else insertRows_('Settings', [Object.assign(settingRow_(def), { value: cell, updated_by: by })]);
   // Cài đặt gửi xuống app nằm trong bootstrap: tăng mốc để app tải lại
   var st = readState_();
   var rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
-  stateWrite_(st, { sync_revision: ['INT', rev], 'table_rev.Settings': ['INT', rev], settings_rev: ['INT', rev] }, by);
-  cache_().remove('cfg:settings');
-  DB_.settings = null;
+  try {
+    commitRows_(st, { settings_rev: ['INT', rev], 'table_rev.Settings': ['INT', rev], sync_revision: ['INT', rev] }, by, function () {
+      if (rn) writeCells_('Settings', rn, { value: cell, updated_at: nowIso, updated_by: by });
+      else insertRows_('Settings', [Object.assign(settingRow_(def), { value: cell, updated_by: by })]);
+    });
+  } finally {
+    cache_().remove('cfg:settings');
+    DB_.settings = null;
+  }
+}
+
+/** Giá trị cài đặt đọc thẳng từ sheet (không qua đệm); không đọc được thì trả null */
+function settingCell_(key) {
+  try { var r = findOne_('Settings', 'setting_key', key); return r ? String(r.value || '') : ''; } catch (e) { return null; }
 }
 
 /** settings.edit {changes: {key: value}, reason} — Quản trị, PIN */
@@ -8139,7 +8517,8 @@ function reportLogoSet_(ctx) {
       audit({ rev: rev, bytes: bytes.length, mime_type: p.mime_type });
     });
   } catch (e) {
-    trashQuietly_(file);
+    // Đứt sau khi đã trỏ sang tệp mới: giữ tệp mới, bỏ nó là mất ảnh đang dùng (d4.9)
+    if (settingCell_('report_logo_file_id') !== file.getId()) trashQuietly_(file);
     throw e;
   }
   if (oldId && oldId !== file.getId()) { try { trashQuietly_(DriveApp.getFileById(oldId)); } catch (e2) { /* bỏ qua */ } }
@@ -9072,7 +9451,7 @@ function reportCreateRun_(ctx, p) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);
@@ -9124,6 +9503,7 @@ function reportSave_(ctx) {
   if (!isUuidV4_(p.report_run_id)) throw validationError_([fieldError_('report_run_id', 'ID_INVALID')]);
   if (['PDF', 'XLSX'].indexOf(p.format) < 0) throw validationError_([fieldError_('format', 'INVALID_VALUE')]);
   ensureReportSchema_();
+  try { opPrev_(ctx); } catch (e) { /* cùng mã thao tác cho lần tải khác: cứ đọc báo cáo đã lưu */ } // lần trước đứt giữa chừng: ghi nốt trước khi đọc
   var run = findOne_('ReportRuns', 'report_run_id', p.report_run_id);
   if (run) {
     if (!reportRunVisible_(ctx.user, run)) throw apiError_('FORBIDDEN');
@@ -10548,8 +10928,8 @@ function tplUpload_(ctx) {
   if (errs.length) throw validationError_(errs);
   var sheets = tplSheetsInput_(TPL_MIMES_[p.mime_type] === 'xlsx' || TPL_MIMES_[p.mime_type] === 'xls' ? p.sheets : null);
 
-  var ex = findOne_('Operations', 'operation_id', ctx.req.operation_id);
-  if (ex) return withWriteLock_(function () { return existingOpResponse_(ctx, ex, payloadHash_(ctx)); });
+  var prev = opPrev_(ctx);
+  if (prev) return prev;
   assertNewId_('TplFiles', 'tpl_id', p.tpl_id);
   assertNewId_('Documents', 'document_id', p.document_id);
 
@@ -10611,7 +10991,7 @@ function tplUpload_(ctx) {
       }
     });
   } catch (e) {
-    trashQuietly_(file);
+    trashUnlessWritten_(ctx, [file]);
     throw e;
   }
   if (res.code === 'DUPLICATE_OPERATION') trashQuietly_(file);
@@ -10890,7 +11270,7 @@ function lockedCapaAct_(ctx, id) {
 /** Ghi lại phiếu (không tăng record_version) để phiếu có sync_revision mới: app nhận lại phiếu khi hành động đổi (tiến độ, người phụ trách
  *  hành động ở bộ phận khác mới thấy phiếu) */
 function capaTouch_(capaRow) {
-  return { sheet: 'Capas', mode: 'update', row: capaRow };
+  return { sheet: 'Capas', mode: 'update', row: capaRow, noVer: true };
 }
 
 function capaResult_(ctx, row, extra) {
@@ -11945,7 +12325,8 @@ function bgSet_(ctx) {
       audit({ rev: rev, bytes: bytes.length, mime_type: p.mime_type });
     });
   } catch (e) {
-    trashQuietly_(file);
+    // Đứt sau khi đã trỏ sang tệp mới: giữ tệp mới, bỏ nó là mất ảnh đang dùng (d4.9)
+    if (settingCell_(key + '_file_id') !== file.getId()) trashQuietly_(file);
     throw e;
   }
   if (oldId && oldId !== file.getId()) { try { trashQuietly_(DriveApp.getFileById(oldId)); } catch (e2) { /* bỏ qua */ } }
@@ -12381,7 +12762,7 @@ function ncrLinkCapaWrite_(ncrId, capaId) {
   if (!ncrCapaFree_(cur)) throw validationError_([fieldError_('ncr_id', 'NCR_HAS_CAPA')]);
   var row = clone_(cur); delete row.__row;
   row.capa_id = capaId;
-  return { sheet: 'Ncrs', mode: 'update', row: row };
+  return { sheet: 'Ncrs', mode: 'update', row: row, noVer: true };
 }
 
 /* ---------------- Đồng bộ (13_sync.js) ---------------- */
@@ -14124,7 +14505,7 @@ function findingLinkCapaWrite_(findingId, capaId) {
   if (findingCapa_(cur)) throw validationError_([fieldError_('finding_id', 'AUDIT_FINDING_HAS_CAPA')]);
   var row = clone_(cur); delete row.__row;
   row.capa_id = capaId;
-  return { sheet: 'AuditFindings', mode: 'update', row: row };
+  return { sheet: 'AuditFindings', mode: 'update', row: row, noVer: true };
 }
 
 /* ---------------- Báo cáo (27_reports.js loại AUDIT, form REPORT) ---------------- */

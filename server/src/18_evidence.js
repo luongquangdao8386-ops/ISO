@@ -257,8 +257,10 @@ function evPurge_() {
     var sheet = sh_('Evidence');
     var h = hdr_('Evidence');
     var last = sheet.getLastRow();
-    if (last >= 2) sheet.getRange(2, 1, last - 1, h.cols.length).clearContent();
-    if (keep.length) sheet.getRange(2, 1, keep.length, h.cols.length).setValues(keep.map(function (r) { return objToRow_('Evidence', h, r); }));
+    // Một lần ghi: dòng còn giữ dồn lên đầu, phần cuối để trống (xóa hết rồi mới ghi lại thì đứt giữa chừng là mất cả bảng, d4.9)
+    var vals = keep.map(function (r) { return objToRow_('Evidence', h, r); });
+    while (vals.length < last - 1) vals.push(h.cols.map(function () { return ''; }));
+    sheet.getRange(2, 1, vals.length, h.cols.length).setValues(vals);
     var st = readState_();
     var rev = Number(stateGet_(st, 'sync_revision', 0)) + 1;
     stateWrite_(st, { sync_revision: ['INT', rev], 'table_rev.Evidence': ['INT', rev] }, SYSTEM_USER);

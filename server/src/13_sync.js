@@ -1,6 +1,9 @@
 /* 13_sync: sync.bootstrap, sync.changes, sync.push, sync.getOperationStatus (cùng giao thức như M&E, Checksheet)
  * Biểu/tài liệu chỉ gửi xuống trong phạm vi bộ phận của người dùng (itemVisible_); bộ phận, nhóm, điều khoản gửi đủ. */
 
+/** Đọc bảng lâu hơn hạn của trang thì vẫn gửi bản ghi thêm từng này nữa rồi mới ngắt (không thì trang rỗng lặp mãi, d4.9) */
+var SYNC_PAGE_MIN_MS_ = 4000;
+
 var SYNC_ENTITIES_ = [
   { type: 'DEPT', sheet: 'Depts' },
   { type: 'GROUP', sheet: 'Groups' },
@@ -75,8 +78,10 @@ function syncProject_(ctx, ent, row, aux) {
 function syncBootstrap_(ctx) {
   var p = ctx.req.payload || {};
   var pageSize = Math.min(2000, setting_('sync_page_size') || 500);
+  // Mã trang "bảng:vị trí:khóa dòng kế tiếp" (d4.9 thêm khóa): dòng bị xóa hẳn giữa hai trang làm lệch vị trí → tìm lại dòng theo khóa; dòng đó
+  // không còn thì đọc lại bảng từ đầu (app bỏ bản ghi trùng)
   var tok = String(p.page_token || '0:0').split(':');
-  var ei = Number(tok[0]) || 0, off = Number(tok[1]) || 0;
+  var ei = Number(tok[0]) || 0, off = Number(tok[1]) || 0, anchor = tok.slice(2).join(':');
   var st = readState_();
   var cursor = p.page_token && p.sync_cursor ? Number(p.sync_cursor) : Number(stateGet_(st, 'sync_revision', 0));
   var ents = syncEntities_();
@@ -92,8 +97,17 @@ function syncBootstrap_(ctx) {
     if (count && Date.now() - t0 > budget) { next = ei + ':0'; break; }
     var rows = tc.rows(ent.sheet);
     var list = records[ent.type] = records[ent.type] || [];
+    var key = sheetSchema_(ent.sheet).key;
+    if (off && anchor && !(rows[off] && rows[off][key] === anchor)) {
+      off = 0;
+      for (var a = 0; a < rows.length; a++) if (rows[a][key] === anchor) { off = a; break; }
+    }
+    anchor = '';
+    // Bảng quá lớn để đệm bị đọc lại cả bảng mỗi trang → trang cho bảng đó tới 2 000 dòng
+    var lim = tc.big(ent.sheet) ? Math.max(pageSize, 2000) : pageSize;
+    var n0 = count, t1 = Date.now();
     for (var i = off; i < rows.length; i++) {
-      if (count >= pageSize || Date.now() - t0 > budget) { next = ei + ':' + i; break; }
+      if (count >= lim || (count > n0 && Date.now() - t0 > budget && Date.now() - t1 > SYNC_PAGE_MIN_MS_)) { next = ei + ':' + i + ':' + rows[i][key]; break; }
       if (rows[i].archived_at) continue;
       var o = syncProject_(ctx, ent, rows[i], aux);
       if (o) { list.push(o); count++; }
@@ -146,7 +160,9 @@ function syncChanges_(ctx) {
   ents.forEach(function (ent) {
     var key = sheetSchema_(ent.sheet).key;
     tc.rows(ent.sheet).forEach(function (r) {
-      if (!(Number(r.sync_revision || 0) > cursor)) return;
+      // Mốc dòng lớn hơn mốc chung: thao tác khác đang ghi dở (ghi dòng trước, nâng mốc sau) → lần sau lấy trọn
+      var rr = Number(r.sync_revision || 0);
+      if (!(rr > cursor) || rr > head) return;
       var o = r.archived_at ? null : syncProject_(ctx, ent, r, aux);
       changes.push({
         entity_type: ent.type, entity_id: r[key], op: o ? 'UPSERT' : 'TOMBSTONE',
@@ -178,7 +194,7 @@ function syncChanges_(ctx) {
 function syncPush_(ctx) {
   var op = (ctx.req.payload || {}).op;
   if (!op || typeof op !== 'object' || typeof op.action !== 'string') throw validationError_([fieldError_('op', 'REQUIRED')]);
-  var def = ACTION_REGISTRY[op.action];
+  var def = own_(ACTION_REGISTRY, op.action);
   if (!def) throw apiError_('FORBIDDEN');
   if (def.net === 'pin') throw apiError_('REAUTH_REQUIRED');
   if (def.net !== 'offline') throw validationError_([fieldError_('op.action', 'NEEDS_NETWORK')]);
@@ -202,9 +218,10 @@ function syncOpStatus_(ctx) {
   if (!isUuidV4_(id)) throw validationError_([fieldError_('operation_id', 'ID_INVALID')]);
   var ex = findOne_('Operations', 'operation_id', id);
   if (!ex || ex.user_id !== ctx.user.user_id) return { operation_id: id, state: 'NOT_FOUND' };
+  // Còn PREPARED: result_json có thể đang giữ một khúc của ý định (08_ops), chưa phải kết quả
+  var res = ex.state === 'COMMITTED' ? ex.result_json || null : null;
   return {
     operation_id: id, state: ex.state, result_code: ex.result_code, action: ex.action,
-    committed_at: ex.committed_at, result: ex.result_json || null,
-    record_version: ex.result_json ? ex.result_json.record_version : null
+    committed_at: ex.committed_at, result: res, record_version: res ? res.record_version : null
   };
 }
