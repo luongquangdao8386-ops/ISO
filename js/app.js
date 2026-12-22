@@ -3,7 +3,7 @@ import { bi, esc, session, resMsg } from './core.js';
 import { getMeta, pullChanges, queueItems, flushQueue, takeWriteChanges } from './sync.js';
 import { mountShell, isWide } from './shell.js';
 import { route, match, currentPath, queryParams, navigate, back, startRouter, refresh, lastNavKind } from './router.js';
-import { invalidate, boot as bootData } from './data.js';
+import { invalidate, boot as bootData, today } from './data.js';
 import { toast, dialog, reloadFreshHtml, wireReloadFresh, resetListChunks } from './ui.js';
 import { openScanner, parseScan, resolveScan, qrStateText } from './scan.js';
 import { pendingFor } from './pending.js';
@@ -22,6 +22,7 @@ export const app = {
 
 let lastWide = null;
 let renderSeq = 0;
+let shownDay = '', badgeDay = ''; // ngày của màn đang hiện, của số việc chờ
 
 async function renderRoute() {
   const seq = ++renderSeq;
@@ -33,6 +34,7 @@ async function renderRoute() {
   shell.setBackHandler((target) => back(target || '/'));
   const main = shell.view;
   main.className = 'view';
+  shownDay = today();
   // Mỗi địa chỉ một khung nội dung riêng: màn trước tải chậm xong muộn chỉ vẽ vào khung cũ đã gỡ
   const hash = location.hash || '#/';
   let view = main.firstElementChild;
@@ -267,28 +269,42 @@ async function sendMineInBackground() {
   refreshAfterSend(await syncNow({ quiet: true }));
 }
 
-// Đổi giữa bố cục iPhone và web khi xoay/kéo cửa sổ: vẽ lại màn hiện tại (không vẽ lại khi đang gõ trong màn kiểm)
-window.addEventListener('resize', () => {
-  if (!app.shell) return;
-  const w = isWide();
-  if (w === lastWide) return;
-  lastWide = w;
-  const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest('.view')) return;
-  refresh();
-});
-
 // Màn xem (trang chủ, danh mục, chi tiết biểu, hồ sơ, tài khoản) vẽ lại sau khi tự gửi nháp xong.
 // Không vẽ lại màn nhập (sửa biểu, Excel), khi đang mở hộp thoại hoặc đang gõ.
 const VIEW_PAGE = /^\/(menu|catalog|coverage|item\/(?!new)[^/]+|versions|records|record\/(?!new)[^/]+|requests|request\/(?!new)[^/]+|dist|templates|ready|capa|capa\/(?!new)[^/]+|ncr|ncr\/(?!new)[^/]+|audits|audit\/(?!new)[^/]+|mreview|mreview\/(?!new)[^/]+|account(\/drafts)?)?$/; // không có /links (đang nhập link, mã)
 export function refreshAfterSend(r) {
   if (!app.shell) return;
   const path = currentPath();
-  if (!r || !(r.committed || r.applied) || !VIEW_PAGE.test(path) || document.querySelector('.modal')) return;
-  const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('.view')) return;
-  refresh();
+  if (!r || !(r.committed || r.applied)) return;
+  redrawView();
 }
+/** Vẽ lại màn xem đang mở; không đụng màn nhập, hộp thoại, ô đang gõ. Trả true nếu đã vẽ lại */
+function redrawView() {
+  if (!app.shell || !VIEW_PAGE.test(currentPath()) || document.querySelector('.modal')) return false;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('.view')) return false;
+  refresh();
+  return true;
+}
+
+// Đổi giữa bố cục iPhone và web khi xoay máy / kéo cửa sổ: vẽ lại màn xem. Màn đang nhập giữ nguyên (trước d4.11 mất ảnh, chữ vừa ghi)
+window.addEventListener('resize', () => {
+  if (!app.shell) return;
+  const w = isWide();
+  if (w === lastWide) return;
+  lastWide = w;
+  redrawView();
+});
+
+// App để mở qua nửa đêm: bảng kỳ, quá hạn, lịch tuần tính theo hôm nay nên màn xem đang mở vẽ lại khi sang ngày mới (d4.11)
+export function onNewDay() {
+  if (!app.shell || document.visibilityState !== 'visible') return;
+  const t = today();
+  if (shownDay === t) return;
+  if (badgeDay !== t) { badgeDay = t; updateSyncStatus(); }
+  redrawView(); // đang gõ / đang mở hộp thoại thì phút sau thử lại
+}
+setInterval(onNewDay, 60000);
 
 window.addEventListener('online', async () => {
   app.offline = false;
@@ -302,6 +318,7 @@ window.addEventListener('offline', () => { updateSyncStatus(); if (app.shell && 
 let lastReturnSync = 0;
 async function syncOnReturn() {
   if (app.maintenance) return recheckMaintenance();
+  onNewDay();
   // Mở bằng PIN lúc máy chủ chậm (app.offline) mà điện thoại vẫn có mạng: cứ hỏi lại máy chủ, trước d4.9 không bao giờ tự nối lại
   if (!app.shell || !navigator.onLine || document.visibilityState !== 'visible') return;
   const last = Date.parse((await getMeta('last_sync')) || '') || 0;

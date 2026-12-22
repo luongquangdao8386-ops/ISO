@@ -104,8 +104,12 @@ export async function renderLinks(view, ctx) {
   if (!r.ok) { view.innerHTML = `<div class="card">${esc(resMsg(r))}</div>`; return; }
   const info = r.data;
   const open = new Set();
-  const again = async () => { const x = await api('link.info', {}, { retry: true }); if (x.ok) { Object.assign(info, x.data); } draw(); };
-  const draw = async () => {
+  const again = async (done) => { const x = await api('link.info', {}, { retry: true }); if (x.ok) { Object.assign(info, x.data); } await draw(done); };
+  /** done: app vừa lưu / ngắt xong — ô của nó xóa trắng; ô đang gõ của app kia giữ nguyên khi vẽ lại */
+  const draw = async (done) => {
+    const list = await itemsCard();
+    const typed = [...view.querySelectorAll('.lk-form input')].filter((x) => x.value && x.id.slice(-2) !== done).map((x) => [x.id, x.value]);
+    const at = document.activeElement && view.contains(document.activeElement) ? document.activeElement.id : '';
     const anyLinked = SOURCES.some((s) => info.sources[s].linked);
     const bothLinked = SOURCES.every((s) => info.sources[s].linked);
     view.innerHTML = `<div class="lk">
@@ -113,8 +117,10 @@ export async function renderLinks(view, ctx) {
         ${anyLinked && !info.trigger ? `<p class="banner warn small">${bi('link.no_trigger')}</p>` : ''}
         ${bothLinked ? `<div class="row"><button type="button" class="btn primary" id="lk-sync-all">${ICON.sync}<span>${bi('link.sync_all')}</span></button></div>` : ''}</section>
       ${SOURCES.map((s) => srcCard(info.sources[s], open.has(s))).join('')}
-      ${await itemsCard()}
+      ${list}
     </div>`;
+    typed.forEach(([id, v]) => { const x = $('#' + id, view); if (x) x.value = v; });
+    if (at && $('#' + at, view)) $('#' + at, view).focus();
     wire();
   };
   const inputs = (src) => ({ exec_url: $('#lk-url-' + src, view).value.trim(), key: $('#lk-key-' + src, view).value.trim() });
@@ -124,11 +130,11 @@ export async function renderLinks(view, ctx) {
     return true;
   };
   const show = (src, html) => { const b = $('#lk-res-' + src, view); if (b) b.innerHTML = html; };
-  const afterChange = async () => {
+  const afterChange = async (done) => {
     // Cài đặt evidence_sources và dòng EVIDENCE đổi: tải lại dữ liệu trên máy để bảng kỳ tính theo app vừa nối
     await syncNow({ quiet: true });
     if (ctx.isCurrent && !ctx.isCurrent()) return;
-    await again();
+    await again(done);
   };
   const wire = () => {
     view.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', async () => {
@@ -152,7 +158,7 @@ export async function renderLinks(view, ctx) {
       if (!x.ok) { show(src, x.code === 'REAUTH_REQUIRED' ? '' : `<p class="banner warn small">${linkErrText(x)}</p>`); return; }
       toast(bi('link.saved'), 'ok');
       open.delete(src);
-      await afterChange();
+      await afterChange(src);
       show(src, resultHtml(x.data.sync, true));
     }));
     view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
@@ -171,7 +177,8 @@ export async function renderLinks(view, ctx) {
       busy(b, false);
       if (!x.ok) { if (x.code !== 'REAUTH_REQUIRED') toast(linkErrText(x), 'err'); return; }
       toast(bi('link.cleared'), 'ok');
-      await afterChange();
+      open.delete(src);
+      await afterChange(src);
     }));
     const runSync = async (b, source) => {
       busy(b, true);

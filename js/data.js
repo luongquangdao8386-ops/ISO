@@ -284,6 +284,7 @@ export async function recordsOf(itemId) {
  * Trả Map item_id → kết quả itemRecordStatus.
  */
 export async function recordStatusMap(list) {
+  dayMemo();
   if (!memo.__rs) {
     const { byItem, queued, evByItem, opts } = await recordInputs();
     const m = new Map();
@@ -319,12 +320,18 @@ export async function recordsDoneMap() {
 }
 /** Xóa bộ nhớ tạm tình trạng hồ sơ (vừa lưu hồ sơ vào hàng chờ) */
 export function invalidateRecordStatus() { delete memo.__rs; delete memo.__ri; }
+/** Bộ nhớ tạm này tính theo hôm nay: app để mở qua nửa đêm thì tính lại (trước d4.11 bảng kỳ đứng ở hôm qua, đầu cột lệch một ô) */
+function dayMemo() {
+  const t = today();
+  if (memo.__day !== t) { invalidateRecordStatus(); memo.__day = t; }
+}
 
 /**
  * Đầu vào tính tình trạng hồ sơ (bảng kỳ, lịch tuần): hồ sơ SUBMITTED theo biểu, hồ sơ chờ gửi, ngày có hồ sơ từ M&E / Checksheet
  * (EVIDENCE, Đợt 2) theo biểu, {today, grace, startSetting, sources}.
  */
 async function recordInputs() {
+  dayMemo();
   if (!memo.__ri) {
     const st = session.settings || {};
     const group = (list) => {

@@ -333,7 +333,7 @@ export async function renderRecordNew(view, ctx) {
     <div class="rec-top"><a class="code big" href="#/item/${encodeURIComponent(it.item_id)}">${esc(it.code)}</a>${statusDot(it.status)}</div>
     <p class="item-name">${esc(it.name_vi || '')}${it.name_zh ? `<br><span class="zh muted">${esc(it.name_zh)}</span>` : ''}</p>
     <p class="muted small">${bi('item.period')}: <strong>${bi('period.' + type)}</strong>${s.count ? ' · ' + bi('rec.last_short', { D: esc(fmtDate(s.last_date)) }) : ''}${s.counted ? '' : ' · ' + bi('rec.reason_short.' + s.reason)}</p>
-    ${type === 'EVENT' ? dateInput('event_date', 'rec.event_date', t, { required: true })
+    ${type === 'EVENT' ? dateInput('event_date', 'rec.event_date', qFrom || t, { required: true })
       : `<fieldset class="rec-period"><legend>${bi('rec.period')} <span class="req">*</span></legend>
         <div class="chips" role="group"><button type="button" class="chip" data-mode="one">${bi(type === 'DAY' ? 'rec.mode_day' : 'rec.mode_one')}</button><button type="button" class="chip" data-mode="range">${bi('rec.mode_range')}</button></div>
         <div class="rec-one">${type === 'DAY' ? dateInput('day', 'rec.date', want || t)
@@ -400,34 +400,36 @@ export async function renderRecordNew(view, ctx) {
       if (p) viewImage(new File([p.blob], p.name, { type: 'image/jpeg' }));
     }));
   };
-  const addFiles = async (files) => {
-    const errBox = $('.rec-files > .ferr', form);
-    errBox.textContent = '';
-    const save = $('#rf-save', form);
-    busy(save, true);
-    try {
-      let i = 0;
-      for (const f of files) {
-        i++;
-        if (pages.length >= MAX_FILES) { errBox.textContent = biText('rec.too_many'); break; }
-        const kind = recordFileKind(f);
-        if (kind === 'FILE') {
-          const e = checkFile(f, 'FILE');
-          if (e) { errBox.textContent = biText(e) + ' — ' + f.name; continue; }
-          pages.push({ kind, file: f, blob: f, name: f.name, size: f.size, mime: mimeOf(f) });
-        } else if (kind === 'PHOTO') {
-          if (files.length > 1) toast(bi('rec.processing', { N: i, T: files.length }), '');
-          try {
-            const out = await processPhoto(f);
-            const name = (f.name || 'anh').replace(/\.[^.]*$/, '') + '.jpg';
-            pages.push({ kind, blob: out.main, name, size: out.main.size, mime: 'image/jpeg', url: URL.createObjectURL(out.thumb) });
-          } catch (e) { errBox.textContent = biText('rec.photo_failed', { F: f.name || '' }); }
-        } else {
-          errBox.textContent = biText('file.need_record') + ' — ' + (f.name || '');
-        }
+  // Chọn thêm khi lượt trước còn đang xử lý: xếp hàng, xong hết mới cho Lưu (trước d4.11 lượt sau xong trước là bấm Lưu được, thiếu trang)
+  let adding = Promise.resolve(), addLeft = 0;
+  const errBox = $('.rec-files > .ferr', form);
+  const addFiles = (files) => {
+    if (!addLeft++) errBox.textContent = '';
+    busy($('#rf-save', form), true);
+    adding = adding.then(() => addBatch(files)).catch(() => {}).then(() => { drawPages(); if (!--addLeft) busy($('#rf-save', form), false); });
+    return adding;
+  };
+  const addBatch = async (files) => {
+    let i = 0;
+    for (const f of files) {
+      i++;
+      if (pages.length >= MAX_FILES) { errBox.textContent = biText('rec.too_many'); break; }
+      const kind = recordFileKind(f);
+      if (kind === 'FILE') {
+        const e = checkFile(f, 'FILE');
+        if (e) { errBox.textContent = biText(e) + ' — ' + f.name; continue; }
+        pages.push({ kind, file: f, blob: f, name: f.name, size: f.size, mime: mimeOf(f) });
+      } else if (kind === 'PHOTO') {
+        if (files.length > 1) toast(bi('rec.processing', { N: i, T: files.length }), '');
+        try {
+          const out = await processPhoto(f);
+          const name = (f.name || 'anh').replace(/\.[^.]*$/, '') + '.jpg';
+          pages.push({ kind, blob: out.main, name, size: out.main.size, mime: 'image/jpeg', url: URL.createObjectURL(out.thumb) });
+        } catch (e) { errBox.textContent = biText('rec.photo_failed', { F: f.name || '' }); }
+      } else {
+        errBox.textContent = biText('file.need_record') + ' — ' + (f.name || '');
       }
-    } finally { busy(save, false); }
-    drawPages();
+    }
   };
   ['#rf-cam', '#rf-pick'].forEach((sel) => $(sel, form).addEventListener('change', async (e) => {
     const fs = [...(e.target.files || [])];
