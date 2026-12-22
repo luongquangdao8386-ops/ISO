@@ -17,7 +17,7 @@ export const SHEET = {
 };
 export const TEMPLATE_KEY = 'iso_catalog';
 export const TEMPLATE_VERSION = '1';
-const HEAD_ROW = 4, FIRST = 5, LAST = 600;
+const HEAD_ROW = 4, FIRST = 5, LAST_MIN = 600;
 const CAT = `'${SHEET.catalog}'`;
 /** Các chuẩn ISO: sheet Phủ, cột khóa ẩn của Danh mục tổng (";"&SUBSTITUTE(cột," ","")&";"), phiên bản tiêu chuẩn ghi ở chú thích */
 export const ISO_SHEETS = [
@@ -101,8 +101,6 @@ function groupLabel(g) {
 const S = (v) => ({ t: 's', v: String(v ?? '') });
 const N = (v) => ({ t: 'n', v: Number(v) });
 const F = (f, t = 's') => ({ t, f, v: t === 'n' ? 0 : '' });
-const rng = (c) => `${CAT}!$${c}$${FIRST}:$${c}$${LAST}`;
-
 /**
  * Dựng workbook đúng khuôn file Excel tổng DM-ISO-01. data: {items, groups, depts, clauses, grace, epoch, exported_at, empty}
  * Trả {wb, polish} — polish: tham số cho polishXlsx (kiểu ô, gộp ô, cố định, danh sách chọn, tô màu).
@@ -117,6 +115,9 @@ export function buildCatalogWorkbook(X, data) {
   const put = (ws, ref, o) => { if (o) ws[ref] = o; };
   const merges = (ws, list) => { ws['!merges'] = list.map((r) => X.utils.decode_range(r)); };
   const today = String(data.exported_at || '').slice(0, 10);
+  // Công thức, vùng đếm tới dòng 600 như file gốc; danh mục dài hơn thì nới theo (chừa 50 dòng trống) — trước d4.10 biểu thứ 597 trở đi bị bỏ
+  const LAST = Math.max(LAST_MIN, FIRST - 1 + items.length + 50);
+  const rng = (c) => `${CAT}!$${c}$${FIRST}:$${c}$${LAST}`;
 
   /* ---- Tổng hợp ---- */
   const sum = {};
@@ -332,7 +333,7 @@ export function buildCatalogWorkbook(X, data) {
     ['Ưu tiên\n优先级', '1 = cần có trước đánh giá chứng nhận · 2 = nên có · 3 = tùy chọn.\n1＝认证审核前必须具备 · 2＝建议具备 · 3＝可选。'],
     ['Phân loại\n类别', 'A – ISO yêu cầu · A – BRCGS yêu cầu · A – ISO & BRCGS yêu cầu: tiêu chuẩn yêu cầu lưu / duy trì thông tin → làm trước. B – Pháp luật, A+B: theo pháp luật. C – Khuyến nghị.\nA类：标准要求保留/保持成文信息 → 优先编制。B类、A+B类：法规要求。C类：建议。'],
     ['Nhập lại vào app\n导入系统', 'Giữ nguyên tên sheet, dòng tiêu đề (dòng 4) và thứ tự cột; dữ liệu từ dòng 5. App so theo Mã biểu mẫu: chưa có → thêm, có rồi → sửa, giống hệt → Không đổi. Cột Ngày hồ sơ gần nhất và Tình trạng hồ sơ do app tự tính, bỏ qua khi nhập. Không sửa, không xóa sheet _meta.\n保持工作表名称、标题行（第4行）及列顺序不变；数据从第5行开始。系统按表单编号比对：无→新增，有→修改，相同→不变。最近记录日期及记录状态由系统计算，导入时忽略。请勿修改或删除_meta工作表。'],
-    ['Thêm biểu mới\n新增表单', 'Ghi vào dòng trống tiếp theo của Danh mục tổng (dòng 5 đến 600 đã có công thức). Ghi đúng tên Bộ phận như danh sách ở trang Tổng hợp để được đếm.\n在总清单下一空行填写（第5至600行已有公式）。部门名称须与汇总页一致才能计数。']
+    ['Thêm biểu mới\n新增表单', `Ghi vào dòng trống tiếp theo của Danh mục tổng (dòng 5 đến ${LAST} đã có công thức). Ghi đúng tên Bộ phận như danh sách ở trang Tổng hợp để được đếm.\n在总清单下一空行填写（第5至${LAST}行已有公式）。部门名称须与汇总页一致才能计数。`]
   ];
   guide.forEach(([a, b], i) => { put(gd, 'A' + (4 + i), S(a)); put(gd, 'B' + (4 + i), S(b)); });
   put(gd, 'F4', S('Danh sách Nơi làm · 完成方式列表'));
@@ -353,13 +354,14 @@ export function buildCatalogWorkbook(X, data) {
 
 /* ---------------- Đọc tệp ---------------- */
 
-/** Ô → giá trị gửi máy chủ: chữ (NFC), số → chuỗi số, ô ngày → YYYY-MM-DD */
+/** Ô → giá trị gửi máy chủ: chữ (NFC), số → chuỗi số, ô ngày → YYYY-MM-DD, ô công thức lỗi → chữ lỗi (#N/A) để máy chủ báo dòng đó */
 function cellValue(x, col) {
   if (!x || x.v === undefined || x.v === null) return '';
   if (x.t === 'd' || Object.prototype.toString.call(x.v) === '[object Date]') {
-    const d = x.v;
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // SheetJS trả giờ trong ô như giờ UTC: đọc theo UTC, nếu không ô có giờ (từ 17:00) thành ngày hôm sau ở giờ Việt Nam
+    return Number.isNaN(x.v.getTime()) ? '' : x.v.toISOString().slice(0, 10);
   }
+  if (x.t === 'e') return String(x.w || '#N/A');
   if (x.t === 'n') {
     if (col === 'V' && x.v > 20000 && x.v < 80000) return serialIso(x.v);
     return String(Math.round(x.v * 1e6) / 1e6);
@@ -472,8 +474,9 @@ export function parseCatalogWorkbook(X, wb) {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   const rows = [];
   for (let r = hr + 1; r <= range.e.r; r++) {
-    const b = ws[X.utils.encode_cell({ r, c: 1 })];
-    if (!b || b.v === undefined || String(b.v).trim() === '') continue;
+    const has = (c) => { const x = ws[X.utils.encode_cell({ r, c })]; return !!x && x.v !== undefined && x.v !== null && String(x.v).trim() !== ''; };
+    // Không có mã: dòng trống, dòng tên nhóm → bỏ qua; có cả tên và bộ phận là biểu quên ghi mã → gửi để báo lỗi dòng đó
+    if (!has(1) && !(has(2) && has(4))) continue;
     const cells = {};
     letters.forEach((L, c) => {
       if (L === 'X' || L === 'Y') return;

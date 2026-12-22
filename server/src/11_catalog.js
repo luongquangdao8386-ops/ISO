@@ -25,9 +25,12 @@ function looseKey_(s) {
   return String(s || '').toLowerCase().replace(/[\s ]+/g, '');
 }
 
+var VI_MARK_RE_ = /[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]/i;
+
 /**
- * Ô hai dòng (dòng 1 Việt, dòng 2 Trung) → {vi, zh}. Một dòng: có chữ Hán thì là tiếng Trung, không thì tiếng Việt.
- * Dòng 2 trở đi đều thuộc tiếng Trung (nối lại bằng xuống dòng).
+ * Ô hai dòng (Việt trước, Trung sau) → {vi, zh}. Một dòng: có chữ Hán thì là tiếng Trung, không thì tiếng Việt.
+ * Nhiều dòng (d4.10): tiếng Trung bắt đầu ở dòng đầu tiên có chữ Hán mà không có dấu tiếng Việt, từ đó trở đi đều thuộc tiếng Trung; không có
+ * dòng nào như vậy thì ở dòng đầu tiên có chữ Hán (từ dòng 2); không có chữ Hán thì cả ô là tiếng Việt. Ô ghi tiếng Trung trước: phần sau là tiếng Việt.
  */
 function splitBiCell_(v) {
   var t = cellText_(v);
@@ -40,7 +43,31 @@ function splitBiCell_(v) {
     if (dot > 0 && CJK_RE_.test(one.slice(dot + 3)) && !CJK_RE_.test(one.slice(0, dot))) return { vi: one.slice(0, dot).trim(), zh: one.slice(dot + 3).trim() };
     return CJK_RE_.test(one) ? { vi: '', zh: one } : { vi: one, zh: '' };
   }
-  return { vi: lines[0], zh: lines.slice(1).join('\n') };
+  var zhLine = function (l) { return CJK_RE_.test(l) && !VI_MARK_RE_.test(l); };
+  var at = -1, i;
+  for (i = 0; i < lines.length && at < 0; i++) if (zhLine(lines[i])) at = i;
+  for (i = 1; i < lines.length && at < 0; i++) if (CJK_RE_.test(lines[i])) at = i;
+  if (at < 0) return { vi: lines.join('\n'), zh: '' };
+  if (at === 0) {
+    for (i = 1; i < lines.length; i++) if (VI_MARK_RE_.test(lines[i])) return { vi: lines.slice(i).join('\n'), zh: lines.slice(0, i).join('\n') };
+  }
+  return { vi: lines.slice(0, at).join('\n'), zh: lines.slice(at).join('\n') };
+}
+
+/**
+ * Ô song ngữ của tệp trùng chữ đang có trong app (ghép Việt + Trung như lúc xuất) → giữ nguyên cách chia đang có: chữ nhiều dòng do app nhập
+ * không bị chia lại khác đi (d4.10 — trước đó xuất rồi nhập lại chuyển dòng tiếng Việt thứ hai sang ô tiếng Trung).
+ */
+function keepBiSplit_(cur, f, base) {
+  if (!cur) return;
+  var cvi = cmpVal_(cur[base + '_vi']), czh = cmpVal_(cur[base + '_zh']);
+  var flat = function (s) { return cellText_(s).split('\n').map(function (l) { return l.trim(); }).filter(String).join('\n'); };
+  var nvi = cmpVal_(f[base + '_vi']), nzh = cmpVal_(f[base + '_zh']);
+  // Tệp chỉ có một thứ tiếng, bên kia trong app là dịch máy từ đúng chữ đó: giữ bản dịch
+  var m = (jsonVal_(cur.i18n_meta) || {})[base];
+  var mt = m && (m.state === 'MACHINE' || m.state === 'PENDING') && ((m.src === 'vi' && !nzh && flat(nvi) === flat(cvi)) || (m.src === 'zh' && !nvi && flat(nzh) === flat(czh)));
+  if (!mt && flat(joinBiCell_(cvi, czh)) !== flat(joinBiCell_(nvi, nzh))) return;
+  f[base + '_vi'] = cvi; f[base + '_zh'] = czh;
 }
 
 /** Ghép lại ô hai dòng (xuất Excel) */
@@ -84,6 +111,11 @@ function groupLabelOf_(g) {
   return (/^\d+$/.test(num) ? num + '. ' : '') + name;
 }
 
+/** Nhãn nhóm như lúc xuất Excel (nhóm tạo trong app chưa có nhãn → ghép từ số nhóm và tên) */
+function groupLabelNow_(g) {
+  return cellText_(g.label || groupLabelOf_(g)).replace(/\n/g, ' ');
+}
+
 /** group_key = <bộ phận>-<xx> lấy từ mã biểu BM-<bộ phận>-xx-yy; không theo dạng đó thì lấy số đầu nhãn nhóm */
 function groupKeyFor_(code, deptCode, labelNum) {
   var m = /^BM-([A-ZĐ]+)-(\d{1,3})(?:-|$)/.exec(String(code || ''));
@@ -111,6 +143,9 @@ function levelFor_(code, kind) {
   if (kind === 'MANUAL' || kind === 'POLICY') return 'COMPANY';
   return /^BM-(ISO|BRC)-/.test(String(code || '')) ? 'COMPANY' : 'DEPT';
 }
+
+/** Ô công thức lỗi của Excel (app gửi nguyên chữ #N/A, #REF!…) */
+var CELL_ERROR_RE_ = /^#(N\/A|REF!|VALUE!|NAME\?|DIV\/0!|NUM!|NULL!|SPILL!|CALC!)$/;
 
 var STATUS_FROM_SYMBOL_ = { '○': 'NONE', '◯': 'NONE', 'O': 'NONE', '◐': 'DRAFTING', '◑': 'DRAFTING', '●': 'ISSUED', '⬤': 'ISSUED', '✕': 'NA', '×': 'NA', 'X': 'NA', '✗': 'NA' };
 
@@ -171,6 +206,11 @@ function normCatalogRow_(cells, look, rowNumber) {
   var errs = [];
   var err = function (field, sub) { errs.push(fieldError_(field, sub, rowNumber)); };
   var c = function (k) { return cells && cells[k] !== undefined ? cells[k] : ''; };
+  var broken = Object.keys(cells || {}).filter(function (k) { return CELL_ERROR_RE_.test(cellText_(cells[k])); });
+  if (broken.length) {
+    broken.forEach(function (k) { err(k, 'CELL_ERROR'); });
+    return { code: broken.indexOf('B') >= 0 ? '' : cellText_(c('B')).toUpperCase().replace(/\s+/g, ''), fields: {}, group: null, errors: errs };
+  }
   var code = cellText_(c('B')).toUpperCase().replace(/\s+/g, '');
   if (!code) err('B', 'REQUIRED');
   else if (!ITEM_CODE_RE_.test(code)) err('B', 'CODE_INVALID');
@@ -231,17 +271,30 @@ function cmpVal_(v) {
   return v === null || v === undefined ? '' : String(v);
 }
 
+/** Biểu có phiên bản hiện hành, hoặc đang soạn / chờ duyệt / chờ ban hành: tình trạng, lần, ngày ban hành do luồng phiên bản quyết định */
+function versionOwned_(cur, open) {
+  return !!cur && !!(cur.current_version_id || (open && open[cur.item_id]));
+}
+
+/** item_id → true của các biểu đang có phiên bản mở */
+function openVersionItems_() {
+  var m = {};
+  if (sheetExists_('Versions')) readRows_('Versions').forEach(function (v) { if (VERSION_OPEN_[v.state] && !v.archived_at) m[v.item_id] = true; });
+  return m;
+}
+
 /**
  * Trường của dòng nhập khác bản hiện có. Bên tiếng còn trống mà bản hiện có là dịch máy từ bên kia (không đổi bên kia) → coi như không đổi.
- * Biểu đã ban hành trong app (có phiên bản hiện hành): bỏ qua tình trạng, lần ban hành, ngày ban hành của tệp.
+ * Biểu do luồng phiên bản quyết định (versionOwned_): bỏ qua tình trạng, lần ban hành, ngày ban hành của tệp.
  */
-function itemChanges_(cur, f) {
+function itemChanges_(cur, f, open) {
   var out = [];
   var meta = cur.i18n_meta || {};
+  var owned = versionOwned_(cur, open);
   ITEM_EXCEL_FIELDS_.forEach(function (k) {
-    if (cur.current_version_id && ITEM_VERSION_FIELDS_.indexOf(k) >= 0) return;
+    if (owned && ITEM_VERSION_FIELDS_.indexOf(k) >= 0) return;
     var nv = cmpVal_(f[k]), ov = cmpVal_(cur[k]);
-    if (nv === ov) return;
+    if (nv === ov || (typeof cur[k] === 'string' && nv === cellText_(ov))) return;
     var pm = /^(name|purpose|freq)_(vi|zh)$/.exec(k);
     if (pm && !nv) {
       var m = meta[pm[1]];
@@ -270,24 +323,31 @@ function importI18nMeta_(cur, f, nowIso) {
 var NO_MT_ITEMS_ = false;
 
 /** Dòng Items mới/sửa từ trường đã chuẩn hóa (dưới khóa ghi) */
-function itemRowFromImport_(ctx, cur, code, f, nowIso) {
+function itemRowFromImport_(ctx, cur, code, f, nowIso, open) {
   var row = cur ? clone_(cur) : {
     item_id: uuid_(), code: code, kind: kindFromCode_(code), current_version_id: '', owner_user_id: '', qr_key: newQrKey_(),
     issued_source: '', file_missing: false, na_reason: ''
   };
   delete row.__row;
   if (!cur) row.level = levelFor_(code, row.kind);
-  var keep = cur && cur.current_version_id ? ITEM_VERSION_FIELDS_ : [];
+  var owned = versionOwned_(cur, open);
+  var keep = owned ? ITEM_VERSION_FIELDS_ : [];
   row.i18n_meta = importI18nMeta_(cur, f, nowIso);
   ITEM_EXCEL_FIELDS_.forEach(function (k) { if (keep.indexOf(k) < 0) row[k] = f[k] === undefined ? '' : f[k]; });
   row.sort_order = f.sort_order;
   row.period_type = periodTypeFromDays_(row.period_days);
-  if (!row.current_version_id) {
-    if (row.status === 'ISSUED') { row.issued_source = 'IMPORT'; row.file_missing = true; } else { row.issued_source = ''; row.file_missing = false; }
+  if (!owned) {
+    // ✕ từ Excel: nhớ tình trạng trước (kể cả ● chưa có tệp) để "Dùng lại" về đúng như cũ; ✕ → khác: bỏ lý do cũ (d4.10)
+    if (row.status === 'NA') {
+      if (cur && cur.status !== 'NA') row.na_prev_status = cur.status;
+    } else {
+      row.na_reason = ''; row.na_prev_status = '';
+      if (row.status === 'ISSUED') { row.issued_source = 'IMPORT'; row.file_missing = true; } else { row.issued_source = ''; row.file_missing = false; }
+    }
   }
   // Hạn rà soát: tính từ ngày ban hành; giữ hạn đã có khi biểu vẫn ● cùng ngày ban hành (ban hành trong app, đã bấm "Đã rà soát")
   var keepDue = cur && cur.review_due && cur.status === 'ISSUED' && row.status === 'ISSUED' && cmpVal_(cur.issued_at) === cmpVal_(row.issued_at);
-  row.review_due = keepDue ? cur.review_due : (row.status === 'ISSUED' && row.issued_at ? addMonthsIso_(row.issued_at, Number(setting_('doc_review_months') || 12)) : '');
+  row.review_due = keepDue || (cur && cur.review_due && (owned || row.status === 'NA')) ? cur.review_due : (row.status === 'ISSUED' && row.issued_at ? addMonthsIso_(row.issued_at, Number(setting_('doc_review_months') || 12)) : '');
   if (!cur) cNew_(ctx, row); else cUpdate_(ctx, row);
   return row;
 }
@@ -358,8 +418,8 @@ function itemEdit_(ctx) {
       if (p.priority !== undefined) row.priority = p.priority === '' || p.priority === null ? null : Number(p.priority);
       if (p.period_days !== undefined) row.period_days = p.period_days === '' || p.period_days === null ? null : Number(p.period_days);
       row.period_type = periodTypeFromDays_(row.period_days);
-      if (p.group_key !== undefined) row.group_key = trimStr_(p.group_key);
-      else if (isNew) row.group_key = groupKeyFor_(code, row.dept_code, '');
+      if (trimStr_(p.group_key)) row.group_key = trimStr_(p.group_key);
+      else if (isNew || p.group_key !== undefined) row.group_key = groupKeyFor_(row.code, row.dept_code, ''); // "Theo mã biểu"
       Object.keys(tr.values).forEach(function (k) { row[k] = tr.values[k]; });
       row.i18n_meta = tr.meta;
       var writes = [{ sheet: 'Items', mode: isNew ? 'insert' : 'update', row: row }];

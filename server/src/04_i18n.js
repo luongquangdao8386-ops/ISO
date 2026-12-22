@@ -71,6 +71,7 @@ var SUB_MSG = {
   CLAUSE_INVALID: ['Điều khoản ISO 9001 dạng 4.1, 8.5.2 …', 'ISO 9001条款格式为 4.1、8.5.2 …'],
   OUT_OF_SCOPE: ['Ngoài phạm vi bộ phận của bạn', '超出您的部门范围'],
   TOO_LONG: ['Quá dài', '内容过长'],
+  CELL_ERROR: ['Ô này đang là lỗi công thức Excel (#N/A, #REF!…) — sửa trong tệp rồi nhập lại', '该单元格为Excel公式错误（#N/A、#REF!等），请在文件中修正后重新导入'],
   TEXT_TOO_LONG: ['Nội dung quá dài (tối đa 20 000 ký tự), hãy rút gọn hoặc đính kèm tệp', '内容过长（最多20000个字符），请精简或改为附件'],
   VERSION_OPEN: ['Biểu đang có phiên bản soạn/chờ duyệt/chờ ban hành — xử lý bản đó trước', '该表单已有编写中/待审批/待发布的版本，请先处理'],
   PDF_REQUIRED: ['Cần tải PDF của phiên bản trước', '请先上传该版本的PDF'],

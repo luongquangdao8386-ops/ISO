@@ -1434,6 +1434,7 @@ var SUB_MSG = {
   CLAUSE_INVALID: ['Điều khoản ISO 9001 dạng 4.1, 8.5.2 …', 'ISO 9001条款格式为 4.1、8.5.2 …'],
   OUT_OF_SCOPE: ['Ngoài phạm vi bộ phận của bạn', '超出您的部门范围'],
   TOO_LONG: ['Quá dài', '内容过长'],
+  CELL_ERROR: ['Ô này đang là lỗi công thức Excel (#N/A, #REF!…) — sửa trong tệp rồi nhập lại', '该单元格为Excel公式错误（#N/A、#REF!等），请在文件中修正后重新导入'],
   TEXT_TOO_LONG: ['Nội dung quá dài (tối đa 20 000 ký tự), hãy rút gọn hoặc đính kèm tệp', '内容过长（最多20000个字符），请精简或改为附件'],
   VERSION_OPEN: ['Biểu đang có phiên bản soạn/chờ duyệt/chờ ban hành — xử lý bản đó trước', '该表单已有编写中/待审批/待发布的版本，请先处理'],
   PDF_REQUIRED: ['Cần tải PDF của phiên bản trước', '请先上传该版本的PDF'],
@@ -3594,9 +3595,12 @@ function looseKey_(s) {
   return String(s || '').toLowerCase().replace(/[\s ]+/g, '');
 }
 
+var VI_MARK_RE_ = /[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]/i;
+
 /**
- * Ô hai dòng (dòng 1 Việt, dòng 2 Trung) → {vi, zh}. Một dòng: có chữ Hán thì là tiếng Trung, không thì tiếng Việt.
- * Dòng 2 trở đi đều thuộc tiếng Trung (nối lại bằng xuống dòng).
+ * Ô hai dòng (Việt trước, Trung sau) → {vi, zh}. Một dòng: có chữ Hán thì là tiếng Trung, không thì tiếng Việt.
+ * Nhiều dòng (d4.10): tiếng Trung bắt đầu ở dòng đầu tiên có chữ Hán mà không có dấu tiếng Việt, từ đó trở đi đều thuộc tiếng Trung; không có
+ * dòng nào như vậy thì ở dòng đầu tiên có chữ Hán (từ dòng 2); không có chữ Hán thì cả ô là tiếng Việt. Ô ghi tiếng Trung trước: phần sau là tiếng Việt.
  */
 function splitBiCell_(v) {
   var t = cellText_(v);
@@ -3609,7 +3613,31 @@ function splitBiCell_(v) {
     if (dot > 0 && CJK_RE_.test(one.slice(dot + 3)) && !CJK_RE_.test(one.slice(0, dot))) return { vi: one.slice(0, dot).trim(), zh: one.slice(dot + 3).trim() };
     return CJK_RE_.test(one) ? { vi: '', zh: one } : { vi: one, zh: '' };
   }
-  return { vi: lines[0], zh: lines.slice(1).join('\n') };
+  var zhLine = function (l) { return CJK_RE_.test(l) && !VI_MARK_RE_.test(l); };
+  var at = -1, i;
+  for (i = 0; i < lines.length && at < 0; i++) if (zhLine(lines[i])) at = i;
+  for (i = 1; i < lines.length && at < 0; i++) if (CJK_RE_.test(lines[i])) at = i;
+  if (at < 0) return { vi: lines.join('\n'), zh: '' };
+  if (at === 0) {
+    for (i = 1; i < lines.length; i++) if (VI_MARK_RE_.test(lines[i])) return { vi: lines.slice(i).join('\n'), zh: lines.slice(0, i).join('\n') };
+  }
+  return { vi: lines.slice(0, at).join('\n'), zh: lines.slice(at).join('\n') };
+}
+
+/**
+ * Ô song ngữ của tệp trùng chữ đang có trong app (ghép Việt + Trung như lúc xuất) → giữ nguyên cách chia đang có: chữ nhiều dòng do app nhập
+ * không bị chia lại khác đi (d4.10 — trước đó xuất rồi nhập lại chuyển dòng tiếng Việt thứ hai sang ô tiếng Trung).
+ */
+function keepBiSplit_(cur, f, base) {
+  if (!cur) return;
+  var cvi = cmpVal_(cur[base + '_vi']), czh = cmpVal_(cur[base + '_zh']);
+  var flat = function (s) { return cellText_(s).split('\n').map(function (l) { return l.trim(); }).filter(String).join('\n'); };
+  var nvi = cmpVal_(f[base + '_vi']), nzh = cmpVal_(f[base + '_zh']);
+  // Tệp chỉ có một thứ tiếng, bên kia trong app là dịch máy từ đúng chữ đó: giữ bản dịch
+  var m = (jsonVal_(cur.i18n_meta) || {})[base];
+  var mt = m && (m.state === 'MACHINE' || m.state === 'PENDING') && ((m.src === 'vi' && !nzh && flat(nvi) === flat(cvi)) || (m.src === 'zh' && !nvi && flat(nzh) === flat(czh)));
+  if (!mt && flat(joinBiCell_(cvi, czh)) !== flat(joinBiCell_(nvi, nzh))) return;
+  f[base + '_vi'] = cvi; f[base + '_zh'] = czh;
 }
 
 /** Ghép lại ô hai dòng (xuất Excel) */
@@ -3653,6 +3681,11 @@ function groupLabelOf_(g) {
   return (/^\d+$/.test(num) ? num + '. ' : '') + name;
 }
 
+/** Nhãn nhóm như lúc xuất Excel (nhóm tạo trong app chưa có nhãn → ghép từ số nhóm và tên) */
+function groupLabelNow_(g) {
+  return cellText_(g.label || groupLabelOf_(g)).replace(/\n/g, ' ');
+}
+
 /** group_key = <bộ phận>-<xx> lấy từ mã biểu BM-<bộ phận>-xx-yy; không theo dạng đó thì lấy số đầu nhãn nhóm */
 function groupKeyFor_(code, deptCode, labelNum) {
   var m = /^BM-([A-ZĐ]+)-(\d{1,3})(?:-|$)/.exec(String(code || ''));
@@ -3680,6 +3713,9 @@ function levelFor_(code, kind) {
   if (kind === 'MANUAL' || kind === 'POLICY') return 'COMPANY';
   return /^BM-(ISO|BRC)-/.test(String(code || '')) ? 'COMPANY' : 'DEPT';
 }
+
+/** Ô công thức lỗi của Excel (app gửi nguyên chữ #N/A, #REF!…) */
+var CELL_ERROR_RE_ = /^#(N\/A|REF!|VALUE!|NAME\?|DIV\/0!|NUM!|NULL!|SPILL!|CALC!)$/;
 
 var STATUS_FROM_SYMBOL_ = { '○': 'NONE', '◯': 'NONE', 'O': 'NONE', '◐': 'DRAFTING', '◑': 'DRAFTING', '●': 'ISSUED', '⬤': 'ISSUED', '✕': 'NA', '×': 'NA', 'X': 'NA', '✗': 'NA' };
 
@@ -3740,6 +3776,11 @@ function normCatalogRow_(cells, look, rowNumber) {
   var errs = [];
   var err = function (field, sub) { errs.push(fieldError_(field, sub, rowNumber)); };
   var c = function (k) { return cells && cells[k] !== undefined ? cells[k] : ''; };
+  var broken = Object.keys(cells || {}).filter(function (k) { return CELL_ERROR_RE_.test(cellText_(cells[k])); });
+  if (broken.length) {
+    broken.forEach(function (k) { err(k, 'CELL_ERROR'); });
+    return { code: broken.indexOf('B') >= 0 ? '' : cellText_(c('B')).toUpperCase().replace(/\s+/g, ''), fields: {}, group: null, errors: errs };
+  }
   var code = cellText_(c('B')).toUpperCase().replace(/\s+/g, '');
   if (!code) err('B', 'REQUIRED');
   else if (!ITEM_CODE_RE_.test(code)) err('B', 'CODE_INVALID');
@@ -3800,17 +3841,30 @@ function cmpVal_(v) {
   return v === null || v === undefined ? '' : String(v);
 }
 
+/** Biểu có phiên bản hiện hành, hoặc đang soạn / chờ duyệt / chờ ban hành: tình trạng, lần, ngày ban hành do luồng phiên bản quyết định */
+function versionOwned_(cur, open) {
+  return !!cur && !!(cur.current_version_id || (open && open[cur.item_id]));
+}
+
+/** item_id → true của các biểu đang có phiên bản mở */
+function openVersionItems_() {
+  var m = {};
+  if (sheetExists_('Versions')) readRows_('Versions').forEach(function (v) { if (VERSION_OPEN_[v.state] && !v.archived_at) m[v.item_id] = true; });
+  return m;
+}
+
 /**
  * Trường của dòng nhập khác bản hiện có. Bên tiếng còn trống mà bản hiện có là dịch máy từ bên kia (không đổi bên kia) → coi như không đổi.
- * Biểu đã ban hành trong app (có phiên bản hiện hành): bỏ qua tình trạng, lần ban hành, ngày ban hành của tệp.
+ * Biểu do luồng phiên bản quyết định (versionOwned_): bỏ qua tình trạng, lần ban hành, ngày ban hành của tệp.
  */
-function itemChanges_(cur, f) {
+function itemChanges_(cur, f, open) {
   var out = [];
   var meta = cur.i18n_meta || {};
+  var owned = versionOwned_(cur, open);
   ITEM_EXCEL_FIELDS_.forEach(function (k) {
-    if (cur.current_version_id && ITEM_VERSION_FIELDS_.indexOf(k) >= 0) return;
+    if (owned && ITEM_VERSION_FIELDS_.indexOf(k) >= 0) return;
     var nv = cmpVal_(f[k]), ov = cmpVal_(cur[k]);
-    if (nv === ov) return;
+    if (nv === ov || (typeof cur[k] === 'string' && nv === cellText_(ov))) return;
     var pm = /^(name|purpose|freq)_(vi|zh)$/.exec(k);
     if (pm && !nv) {
       var m = meta[pm[1]];
@@ -3839,24 +3893,31 @@ function importI18nMeta_(cur, f, nowIso) {
 var NO_MT_ITEMS_ = false;
 
 /** Dòng Items mới/sửa từ trường đã chuẩn hóa (dưới khóa ghi) */
-function itemRowFromImport_(ctx, cur, code, f, nowIso) {
+function itemRowFromImport_(ctx, cur, code, f, nowIso, open) {
   var row = cur ? clone_(cur) : {
     item_id: uuid_(), code: code, kind: kindFromCode_(code), current_version_id: '', owner_user_id: '', qr_key: newQrKey_(),
     issued_source: '', file_missing: false, na_reason: ''
   };
   delete row.__row;
   if (!cur) row.level = levelFor_(code, row.kind);
-  var keep = cur && cur.current_version_id ? ITEM_VERSION_FIELDS_ : [];
+  var owned = versionOwned_(cur, open);
+  var keep = owned ? ITEM_VERSION_FIELDS_ : [];
   row.i18n_meta = importI18nMeta_(cur, f, nowIso);
   ITEM_EXCEL_FIELDS_.forEach(function (k) { if (keep.indexOf(k) < 0) row[k] = f[k] === undefined ? '' : f[k]; });
   row.sort_order = f.sort_order;
   row.period_type = periodTypeFromDays_(row.period_days);
-  if (!row.current_version_id) {
-    if (row.status === 'ISSUED') { row.issued_source = 'IMPORT'; row.file_missing = true; } else { row.issued_source = ''; row.file_missing = false; }
+  if (!owned) {
+    // ✕ từ Excel: nhớ tình trạng trước (kể cả ● chưa có tệp) để "Dùng lại" về đúng như cũ; ✕ → khác: bỏ lý do cũ (d4.10)
+    if (row.status === 'NA') {
+      if (cur && cur.status !== 'NA') row.na_prev_status = cur.status;
+    } else {
+      row.na_reason = ''; row.na_prev_status = '';
+      if (row.status === 'ISSUED') { row.issued_source = 'IMPORT'; row.file_missing = true; } else { row.issued_source = ''; row.file_missing = false; }
+    }
   }
   // Hạn rà soát: tính từ ngày ban hành; giữ hạn đã có khi biểu vẫn ● cùng ngày ban hành (ban hành trong app, đã bấm "Đã rà soát")
   var keepDue = cur && cur.review_due && cur.status === 'ISSUED' && row.status === 'ISSUED' && cmpVal_(cur.issued_at) === cmpVal_(row.issued_at);
-  row.review_due = keepDue ? cur.review_due : (row.status === 'ISSUED' && row.issued_at ? addMonthsIso_(row.issued_at, Number(setting_('doc_review_months') || 12)) : '');
+  row.review_due = keepDue || (cur && cur.review_due && (owned || row.status === 'NA')) ? cur.review_due : (row.status === 'ISSUED' && row.issued_at ? addMonthsIso_(row.issued_at, Number(setting_('doc_review_months') || 12)) : '');
   if (!cur) cNew_(ctx, row); else cUpdate_(ctx, row);
   return row;
 }
@@ -3927,8 +3988,8 @@ function itemEdit_(ctx) {
       if (p.priority !== undefined) row.priority = p.priority === '' || p.priority === null ? null : Number(p.priority);
       if (p.period_days !== undefined) row.period_days = p.period_days === '' || p.period_days === null ? null : Number(p.period_days);
       row.period_type = periodTypeFromDays_(row.period_days);
-      if (p.group_key !== undefined) row.group_key = trimStr_(p.group_key);
-      else if (isNew) row.group_key = groupKeyFor_(code, row.dept_code, '');
+      if (trimStr_(p.group_key)) row.group_key = trimStr_(p.group_key);
+      else if (isNew || p.group_key !== undefined) row.group_key = groupKeyFor_(row.code, row.dept_code, ''); // "Theo mã biểu"
       Object.keys(tr.values).forEach(function (k) { row[k] = tr.values[k]; });
       row.i18n_meta = tr.meta;
       var writes = [{ sheet: 'Items', mode: isNew ? 'insert' : 'update', row: row }];
@@ -4636,10 +4697,41 @@ function clauseDiff_(rows) {
     seen[r.clause_id] = true;
     var o = cur[r.clause_id];
     if (!o) { add.push(r); return; }
+    keepBiSplit_(o, r, 'name');
+    if (!r.keep_group) keepBiSplit_(o, r, 'group');
     if (clauseFields_(r).some(function (k) { return cmpVal_(o[k]) !== cmpVal_(r[k]); })) upd.push(r);
   });
   var off = Object.keys(cur).filter(function (id) { return !seen[id] && stds[cur[id].std] && cur[id].active; });
   return { add: add, update: upd, deactivate: off };
+}
+
+/* Điều khoản của lô: lưu thành vài dòng ImportRows (action CLAUSES, mỗi dòng ≤ 30 000 ký tự) — đủ 5 chuẩn có nhóm, tên dài thì một ô
+ * (clauses_json, bản trước d4.10) không chứa nổi 50 000 ký tự. */
+var CLAUSE_CHUNK_ = 30000;
+
+function clauseRows_(batchId, list) {
+  var out = [], cur = [], len = 0;
+  var flush = function () {
+    if (!cur.length) return;
+    out.push({ import_row_id: uuid_(), import_batch_id: batchId, row_number: 0, code: '', entity_id: '', action: 'CLAUSES', expected_version: out.length,
+      validation_status: 'OK', errors_json: '', changes_json: '', committed_at: '', normalized_payload_json: JSON.stringify({ clauses: cur }) });
+    cur = []; len = 0;
+  };
+  list.forEach(function (c) {
+    var n = JSON.stringify(c).length;
+    if (len + n > CLAUSE_CHUNK_) flush();
+    cur.push(c); len += n + 1;
+  });
+  flush();
+  return out;
+}
+
+/** Dòng của lô: {rows: dòng danh mục, clauses: điều khoản đọc từ tệp (null khi không có)} */
+function batchRows_(b) {
+  var all = readRowsByNums_('ImportRows', findRowNums_('ImportRows', 'import_batch_id', b.import_batch_id));
+  var parts = all.filter(function (r) { return r.action === 'CLAUSES'; }).sort(function (x, y) { return x.expected_version - y.expected_version; });
+  var cl = parts.length ? parts.reduce(function (a, r) { return a.concat((jsonVal_(r.normalized_payload_json) || {}).clauses || []); }, []) : jsonVal_(b.clauses_json);
+  return { rows: all.filter(function (r) { return r.action !== 'CLAUSES'; }), clauses: cl };
 }
 
 /* ---------------- import.preview ---------------- */
@@ -4671,6 +4763,7 @@ function importPreview_(ctx) {
   readRows_('Items').forEach(function (r) { items[r.code] = r; });
   var groups = {};
   readRows_('Groups').forEach(function (g) { groups[g.group_key] = g; });
+  var open = openVersionItems_();
 
   return executeWrite_(ctx, {
     entity_type: 'IMPORT_BATCH', entity_id: p.import_batch_id,
@@ -4683,7 +4776,7 @@ function importPreview_(ctx) {
         if (batch.status !== 'STAGING') throw validationError_([fieldError_('import_batch_id', 'BATCH_STATE')]);
       }
       // Trùng mã trong tệp: mọi dòng mang mã đó đều lỗi (kể cả dòng đã gửi ở lượt trước) — không để một dòng đè dòng kia
-      var prev = idx > 0 ? readRowsByNums_('ImportRows', findRowNums_('ImportRows', 'import_batch_id', p.import_batch_id)) : [];
+      var prev = idx > 0 ? batchRows_(batch).rows : [];
       var prevByCode = {};
       prev.forEach(function (r) { if (r.code) (prevByCode[r.code] = prevByCode[r.code] || []).push(r); });
       var norm = rows.map(function (raw) {
@@ -4715,13 +4808,13 @@ function importPreview_(ctx) {
         else if (e.length) action = 'ERROR';
         else if (!cur) action = 'ADD';
         else {
-          changes = itemChanges_(cur, n.fields);
-          var g0 = n.group && groups[n.group.group_key];
-          if (n.group && n.group.label && (!g0 || cmpVal_(g0.label) !== n.group.label)) changes.push('group_label');
-          action = changes.length ? 'UPDATE' : 'SAME';
+          ITEM_I18N_.forEach(function (f) { keepBiSplit_(cur, n.fields, f); });
+          changes = itemChanges_(cur, n.fields, open);
         }
-        if (action === 'ADD' && n.group && !groups[n.group.group_key]) changes.push('group_label');
-        if (skip) changes = [];
+        // Nhóm chưa có, hoặc nhãn nhóm khác nhãn đang có → lượt ghi tạo / đổi tên nhóm
+        var g0 = n.group && groups[n.group.group_key];
+        if ((action === 'ADD' && n.group && !g0) || (action !== 'ERROR' && !skip && n.group && n.group.label && (!g0 || groupLabelNow_(g0) !== n.group.label))) changes.push('group_label');
+        if (!action) action = changes.length ? 'UPDATE' : 'SAME';
         var ir = {
           import_row_id: uuid_(), import_batch_id: p.import_batch_id, row_number: rn, code: n.code, entity_id: cur ? cur.item_id : '',
           action: action, expected_version: cur ? (cur.record_version || 0) : 0, validation_status: e.length ? 'ERROR' : 'OK',
@@ -4731,7 +4824,7 @@ function importPreview_(ctx) {
         irows.push(ir);
         out.push({ row_number: rn, code: n.code, action: action, errors: e, changes: changes });
       });
-      var writes = irows.map(function (r) { return { sheet: 'ImportRows', mode: 'insert', row: r }; }).concat(prevUpd);
+      var writes = irows.concat(idx === 0 ? clauseRows_(p.import_batch_id, cl.rows) : []).map(function (r) { return { sheet: 'ImportRows', mode: 'insert', row: r }; }).concat(prevUpd);
       var b;
       if (idx === 0) {
         var cd = cl.rows.length ? clauseDiff_(cl.rows) : { add: [], update: [], deactivate: [] };
@@ -4741,7 +4834,7 @@ function importPreview_(ctx) {
           imported_by: ctx.user.user_id, imported_at: nowIso, total_rows: 0, add_count: 0, update_count: 0, same_count: 0, error_count: 0,
           clause_count: cd.add.length + cd.update.length + cd.deactivate.length, status: 'STAGING', committed_by: '', commit_started_at: '', completed_at: '',
           committed_rows: 0, dataset_epoch: sysProps_().dataset_epoch, record_version: 1, updated_at: nowIso,
-          clauses_json: cl.rows.length ? JSON.stringify(cl.rows) : ''
+          clauses_json: ''
         };
       } else {
         b = clone_(batch); delete b.__row;
@@ -4789,13 +4882,13 @@ function importRows_(ctx) {
   if (!isUuidV4_(id)) throw validationError_([fieldError_('import_batch_id', 'ID_INVALID')]);
   var b = findOne_('ImportBatches', 'import_batch_id', id);
   if (!b) throw apiError_('NOT_FOUND');
-  var nums = findRowNums_('ImportRows', 'import_batch_id', id);
-  var rows = readRowsByNums_('ImportRows', nums).sort(function (x, y) { return x.row_number - y.row_number; }).map(function (r) {
+  var br = batchRows_(b);
+  var rows = br.rows.sort(function (x, y) { return x.row_number - y.row_number; }).map(function (r) {
     return { row_number: r.row_number, code: r.code, action: r.action, validation_status: r.validation_status, errors: jsonVal_(r.errors_json) || [], changes: jsonVal_(r.changes_json) || [], committed_at: r.committed_at };
   });
   var o = batchProject_(b, userDirectory_());
   o.can_commit = (b.status === 'PREVIEWED' || b.status === 'COMMITTING') && (Number(ctx.user.role_level) === 4 || b.imported_by !== ctx.user.user_id);
-  return { batch: o, rows: rows, clauses: jsonVal_(b.clauses_json) ? clauseDiffSummary_(jsonVal_(b.clauses_json)) : null };
+  return { batch: o, rows: rows, clauses: br.clauses ? clauseDiffSummary_(br.clauses) : null };
 }
 
 function clauseDiffSummary_(rows) {
@@ -4823,7 +4916,8 @@ function importCommit_(ctx) {
       var nowIso = isoVN_(now_());
       var b = readRowAt_('ImportBatches', b0.__row);
       if (b.status !== 'PREVIEWED' && b.status !== 'COMMITTING') throw validationError_([fieldError_('import_batch_id', 'BATCH_STATE')]);
-      var irows = readRowsByNums_('ImportRows', findRowNums_('ImportRows', 'import_batch_id', id)).sort(function (x, y) { return x.row_number - y.row_number; });
+      var br = batchRows_(b);
+      var irows = br.rows.sort(function (x, y) { return x.row_number - y.row_number; });
       var pending = irows.filter(function (r) { return r.validation_status === 'OK' && (r.action === 'ADD' || r.action === 'UPDATE') && !r.committed_at; });
       var take = pending.slice(0, IMPORT_COMMIT_MAX_);
       var items = {};
@@ -4832,6 +4926,7 @@ function importCommit_(ctx) {
       readRows_('Groups').forEach(function (g) { groups[g.group_key] = g; });
       var writes = [], rowErr = [], committed = 0;
       var groupTouched = {};
+      var open = openVersionItems_();
       take.forEach(function (ir) {
         if (Date.now() - t0 > IMPORT_COMMIT_BUDGET_MS_) return;
         var np = jsonVal_(ir.normalized_payload_json);
@@ -4847,21 +4942,23 @@ function importCommit_(ctx) {
           writes.push({ sheet: 'ImportRows', mode: 'update', row: upd, rowNum: ir.__row });
           return;
         }
-        var row = itemRowFromImport_(ctx, cur, ir.code, np.fields, nowIso);
+        var row = itemRowFromImport_(ctx, cur, ir.code, np.fields, nowIso, open);
         writes.push({ sheet: 'Items', mode: cur ? 'update' : 'insert', row: row, rowNum: cur ? cur.__row : undefined });
         items[ir.code] = row;
         var g = np.group;
         if (g && g.group_key && !groupTouched[g.group_key]) {
           var og = groups[g.group_key];
+          var gm = g.name_vi && g.name_zh ? { name: { src: 'vi', state: 'HUMAN', at: nowIso } } : (g.name_vi || g.name_zh ? { name: { src: g.name_vi ? 'vi' : 'zh', state: 'PENDING', at: nowIso } } : {});
           if (!og) {
             var ng = cNew_(ctx, { group_key: g.group_key, dept_code: g.dept_code, name_vi: g.name_vi, name_zh: g.name_zh, label: g.label, sort_order: Object.keys(groups).length + 1, active: true,
-              i18n_meta: g.name_vi && g.name_zh ? { name: { src: 'vi', state: 'HUMAN', at: nowIso } } : (g.name_vi || g.name_zh ? { name: { src: g.name_vi ? 'vi' : 'zh', state: 'PENDING', at: nowIso } } : {}) });
+              i18n_meta: gm });
             writes.push({ sheet: 'Groups', mode: 'insert', row: ng });
             groups[g.group_key] = ng;
             groupTouched[g.group_key] = true;
-          } else if (g.label && cmpVal_(og.label) !== g.label) {
+          } else if (g.label && groupLabelNow_(og) !== g.label && (jsonVal_(ir.changes_json) || []).indexOf('group_label') >= 0) {
+            // Chỉ dòng mang nhãn mới (so lúc xem trước) đổi tên nhóm: dòng còn nhãn cũ ở lượt ghi sau không kéo tên nhóm về như trước (d4.10)
             var ug = clone_(og); delete ug.__row;
-            ug.label = g.label; ug.name_vi = g.name_vi; ug.name_zh = g.name_zh;
+            ug.label = g.label; ug.name_vi = g.name_vi; ug.name_zh = g.name_zh; ug.i18n_meta = gm;
             cUpdate_(ctx, ug);
             writes.push({ sheet: 'Groups', mode: 'update', row: ug, rowNum: og.__row });
             groupTouched[g.group_key] = true;
@@ -4874,8 +4971,8 @@ function importCommit_(ctx) {
       });
       // Điều khoản: ở lượt ghi đầu
       var clausesDone = 0;
-      if (b.status === 'PREVIEWED' && jsonVal_(b.clauses_json)) {
-        var cd = clauseDiff_(jsonVal_(b.clauses_json));
+      if (b.status === 'PREVIEWED' && br.clauses) {
+        var cd = clauseDiff_(br.clauses);
         var cur2 = {};
         readRows_('Clauses').forEach(function (r) { cur2[r.clause_id] = r; });
         var meta = function (r, o) {
@@ -4918,7 +5015,8 @@ function importCommit_(ctx) {
     }
   });
   // Ngày bắt đầu tính hồ sơ của biểu ● nhập từ Excel: ngày nhập danh mục đầu tiên (đặt một lần, sửa được ở Cài đặt)
-  if (res.code === 'OK' && res.data && res.data.committed && !setting_('records_start_date')) {
+  // (d4.10: cả khi lần này là gửi lại của lượt đã ghi mà đứt trước bước này)
+  if (res && res.data && res.data.committed && !setting_('records_start_date')) {
     withWriteLock_(function () { writeSetting_('records_start_date', todayVN_(), ctx.user.user_id); });
   }
   return res;
