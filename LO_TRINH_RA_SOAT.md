@@ -18,6 +18,7 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Xong | Bản 1.0.0-d4.13: 9 test máy chủ, 7 test giao diện mới (audit5) |
 | 6 | Đăng nhập, quyền, phạm vi bộ phận, bảo mật, Gmail nhắc hạn | Xong | Bản 1.0.0-d4.14: 9 test máy chủ, 18 test giao diện mới (audit6) |
 | 7 | Sao lưu, thử khôi phục, xóa sạch dữ liệu (chỉ giả lập), tốc độ, tổng kết | Xong | Bản 1.0.0-d4.15: 20 test máy chủ, 6 test giao diện mới (audit7) |
+| Tổng kết | Chạy lại toàn bộ test trên d4.15 | Xong | 200/200 máy chủ, 138/138 giao diện |
 
 ## Tệp của từng phiên
 1. **Lưu và đồng bộ** — máy chủ `00 01 02 03 04 05 08 09 12 13`; app `core sync app main router form media files dict`, `pages/drafts`, `sw.js`, `index.html`, `config.js`.

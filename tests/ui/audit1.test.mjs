@@ -416,8 +416,10 @@ test('B16 Quản trị nâng Phiên bản app tối thiểu: app đang mở tự
   release();
   c.call('auth.reauth', { pin: OWNER_PIN });
   const tok = c.call('auth.reauth', { pin: OWNER_PIN }).data.reauth_token;
-  const r = c.write('settings.edit', { changes: { min_client_version: '1.0.1' }, reason: 'thử' }, { reauth_token: tok });
+  const r = c.write('settings.edit', { changes: { min_client_version: cur }, reason: 'thử' }, { reauth_token: tok });
   assert.equal(r.ok, true, JSON.stringify(r));
   await sync(page);
   await poll(async () => (await running()) === cur, 'trang chạy bản mới');
+  // Bản mới gửi, nhận bình thường (đúng mức tối thiểu thì không bị chặn)
+  await poll(() => page.evaluate(async () => (await (await import('./js/core.js')).api('system.getPublicState', {})).ok && (await (await import('./js/core.js')).api('sync.changes', { cursor: 0, limit: 1 })).ok), 'bản mới gọi được máy chủ');
 }));
