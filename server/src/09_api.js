@@ -156,6 +156,23 @@ var PUBLIC_ACTIONS_ = { 'auth.login': 1, 'system.getPublicState': 1, 'system.hea
 /** Action được chạy khi bảo trì */
 var MAINTENANCE_ALLOW_ = { 'system.health': 1, 'system.getPublicState': 1, 'auth.logout': 1 };
 
+/**
+ * Một ô Sheets chứa tối đa 50 000 ký tự: chữ quá dài báo lỗi đúng ô nhập (TEXT_TOO_LONG) thay vì để Google ném lỗi giữa chừng (d4.9).
+ * Trả danh sách trường (vd note_vi, items[3].name_vi, op.payload.note).
+ */
+var TEXT_MAX_ = 20000;
+function longTextFields_(v, path, depth, out) {
+  if (out.length >= 10 || depth > 6 || v === null || v === undefined) return out;
+  if (typeof v === 'string') {
+    if (v.length > TEXT_MAX_) out.push(path || 'payload');
+  } else if (Array.isArray(v)) {
+    for (var i = 0; i < v.length; i++) longTextFields_(v[i], path + '[' + i + ']', depth + 1, out);
+  } else if (typeof v === 'object') {
+    Object.keys(v).forEach(function (k) { if (!/_b64$/.test(k)) longTextFields_(v[k], path ? path + '.' + k : k, depth + 1, out); });
+  }
+  return out;
+}
+
 function doPost(e) {
   var t0 = Date.now();
   var res;
@@ -167,7 +184,9 @@ function doPost(e) {
     if (!req || typeof req !== 'object' || Array.isArray(req)) {
       res = envelope_({}, { ok: false, code: 'VALIDATION_ERROR', errors: [fieldError_('body', 'INVALID_VALUE')] });
     } else {
-      res = apiDispatch_(req);
+      var tooLong = req.payload && typeof req.payload === 'object' ? longTextFields_(req.payload, '', 0, []) : [];
+      res = tooLong.length ? envelope_(req, { ok: false, code: 'VALIDATION_ERROR', errors: tooLong.map(function (f) { return fieldError_(f.replace(/^op\.payload\./, ''), 'TEXT_TOO_LONG'); }) })
+        : apiDispatch_(req);
     }
   } catch (err2) {
     res = internalError_({}, err2);

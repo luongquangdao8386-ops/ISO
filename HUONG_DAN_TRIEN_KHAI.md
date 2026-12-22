@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.8 (Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.9 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -158,6 +158,24 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 - **Menu trái (máy tính)**: trước đi qua màn của nhóm nào là nhóm đó mở thêm, không tự gập → menu dài lại. Nay **chỉ một nhóm mở** — nhóm
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
+
+## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.9) — dán Code.gs, không cần migrateSchema
+
+Chỉ sửa lỗi, không thêm chức năng, không đổi bố cục. Chi tiết từng lỗi: `LO_TRINH_RA_SOAT.md`. **Chưa phát hành** (chờ câu "phát hành ISO").
+
+**Anh phải làm (sau khi Claude đã phát hành):**
+1. <https://script.google.com> → `ISO_MayChu_THAT` → `Code.gs` → Ctrl+A → xóa → mở
+   `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/Code.gs` → Ctrl+A → Ctrl+C → dán → **Lưu**.
+2. **Triển khai → Quản lý các bản triển khai** → bút chì → **Phiên bản mới** → Mô tả `d4.9 ra soat loi` → **Triển khai**.
+3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.9`.
+
+**Đã sửa ở 4.9 (lưu dữ liệu, đồng bộ, mất mạng, ghi trùng):**
+- Máy chủ Google đứt giữa lúc lưu: gửi lại là ghi nốt, không báo "đã lưu" mà mất dữ liệu, không trùng mã hồ sơ, máy khác vẫn nhận được.
+- Mất sóng lúc bấm Lưu rồi bấm Lưu lại: không thành hai hồ sơ / hai tệp.
+- Một hồ sơ chờ gửi bị lỗi không chặn các hồ sơ sau; ảnh luôn đi sau hồ sơ; máy hết chỗ thì không gửi hồ sơ thiếu trang.
+- Mở app lúc mạng yếu: app tự nối lại và tự gửi khi mạng tốt; tải lại đứt giữa chừng không làm mất danh mục đang có trên máy.
+- Đang chờ lưu mà sang màn khác thì không bị kéo về, chữ đang gõ còn nguyên; app tự lên bản mới khi rời màn đang gõ.
+- Đổi bộ phận của biểu, giao việc cho người bộ phận khác: máy của họ nhận đủ hồ sơ có từ trước.
 
 ## CẬP NHẬT LÊN BẢN 4.8 (1.0.0-d4.8, Đã làm / Chưa làm, hồ sơ giấy) — dán Code.gs, không cần migrateSchema
 

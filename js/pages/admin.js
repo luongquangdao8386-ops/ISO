@@ -148,7 +148,6 @@ export async function renderUsers(view, { shell }) {
   view.innerHTML = spinner;
   const r = await api('user.view', {}, { retry: true });
   if (!r.ok) { view.innerHTML = errBox(r); return; }
-  const deps = new Map((await recs('DEPT')).map((d) => [d.dept_code, d]));
   const me = r.data.me;
   const all = r.data.items;
   const lockedN = all.filter((u) => !u.active).length;

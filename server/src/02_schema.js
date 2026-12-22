@@ -202,7 +202,7 @@ var TYPE_OVERRIDES_ = {
   set_code: 'STRING', sheet_count: 'INT', uploaded_by: 'STRING', deleted_by: 'STRING', mime_type: 'STRING',
   ref_text: 'STRING', found_by_name: 'STRING', completed_by: 'STRING', verified_by: 'STRING', verify_due: 'DATE', verify_count: 'INT',
   verify_result: 'STRING', seq: 'INT', round: 'INT', atype: 'STRING', assignee_name: 'STRING', done_by: 'STRING',
-  stage: 'STRING', decide_due: 'DATE', exec_due: 'DATE', decided_by: 'STRING', closed_by: 'STRING', need_capa: 'STRING', recheck: 'STRING', hold_place: 'STRING',
+  decide_due: 'DATE', exec_due: 'DATE', decided_by: 'STRING', closed_by: 'STRING', need_capa: 'STRING', recheck: 'STRING', hold_place: 'STRING',
   year: 'INT', stds: 'STRING', plan_month: 'STRING', result: 'STRING', ready_by: 'STRING', started_by: 'STRING', checked_by: 'STRING',
   time_text: 'STRING', place_text: 'STRING', auditee_text: 'STRING',
   meeting_date: 'DATE', chair_name: 'STRING', attendees_text: 'STRING', held_by: 'STRING', stats_at: 'DATETIME'

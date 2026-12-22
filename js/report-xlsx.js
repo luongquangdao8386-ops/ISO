@@ -83,7 +83,6 @@ export function layoutSheet(X, lay, { top = 0 } = {}) {
     if (s.table) {
       const tb = s.table;
       const head = ['#', ...tb.head];
-      const types = ['num', ...tb.types];
       head.forEach((h, c) => { put(r, c, text(h), 'rpt_head'); grow(c, h); });
       r++;
       if (!tb.rows.length) { put(r, 1, text(lay.none || ''), 'rpt_note'); r++; }

@@ -447,3 +447,21 @@ test('S6b giao hành động cho người bộ phận khác, đợt đánh giá 
   assert.equal(d.has('AUDIT', aid), false);
   assert.equal(d.has('AUD_CHK', q), false, 'đợt chuyển đi vẫn giữ câu hỏi');
 });
+
+test('S7 chữ quá dài (ô Sheets chứa tối đa 50 000 ký tự): báo đúng ô nhập, không phải lỗi máy chủ; ghi từ hàng chờ cũng vậy', () => {
+  const s = setup();
+  const long = 'dài '.repeat(15000);
+  const bad = (r, field) => {
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'VALIDATION_ERROR', JSON.stringify(r).slice(0, 300));
+    assert.ok(r.errors.some((e) => e.field === field && e.code === 'TEXT_TOO_LONG' && e.message_vi && e.message_zh), JSON.stringify(r.errors));
+  };
+  const it = s.formOf();
+  bad(s.pin().write('item.edit', { item_id: it.item_id, note: long }, { expected_version: it.record_version }), 'note');
+  bad(s.pin().write('item.edit', { item_id: it.item_id, name_zh: long }, { expected_version: it.record_version }), 'name_zh');
+  const d = s.env.rows('Depts')[0];
+  bad(s.pin().write('dept.edit', { dept_code: d.dept_code, name_vi: long }, { expected_version: d.record_version }), 'name_vi');
+  bad(s.nv.write('version.save', { version_id: uuid(), item_id: it.item_id, change_summary_vi: long }), 'change_summary_vi');
+  bad(push(s.nv, op('record.submit', s.recPayload(uuid(), { note: long }))), 'note');
+  assert.equal(s.row('Items', 'item_id', it.item_id).record_version, it.record_version);
+});

@@ -9,7 +9,7 @@
 // khắc phục đã đóng, in báo cáo. Ghi cần mạng. Quyền phía app chỉ để ẩn/hiện nút (data.js); máy chủ kiểm lại.
 import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, L } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
-import { byId, recs, items, depts, allDepts, users, userName, isSecretary, roleLevel, today, can, auditOn, canSeeAudits, AUDIT_STDS, AUDIT_RESULTS,
+import { byId, recs, items, depts, allDepts, users, userName, isSecretary, today, can, auditOn, canSeeAudits, AUDIT_STDS, AUDIT_RESULTS,
   programStds, auditTeam, auditLead, canPlanAudit, canRecordAudit, canEditChecks, canApproveProgram, auditLate, auditsOf, checksOf, scopeNames,
   canSeeRecords, recordStatusMap, findingOn, findingsOf, findingCapa, findingIsNc, findingTypeFits, AUDIT_FINDING_TYPES, canReportAudit,
   canCloseAudit, auditReportGaps, auditCloseGaps, canCreateCapa } from '../data.js';

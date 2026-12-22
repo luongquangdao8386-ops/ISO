@@ -2,7 +2,7 @@
 // Ảnh thu nhỏ trên máy (như ảnh hồ sơ, cạnh dài ≤ photo_max_edge_px, JPEG) rồi gửi bg.set (cấp 4, PIN); máy chủ giữ riêng tư trên Drive.
 // Mọi máy nhận ảnh mới ở lần đồng bộ kế tiếp (js/bg.js); màn đăng nhập của một máy chỉ đổi khi máy đó đã đăng nhập ít nhất một lần.
 import { api, bi, esc, resMsg, blobToB64 } from '../core.js';
-import { $, ICON, dialog, toast } from '../ui.js';
+import { ICON, dialog, toast } from '../ui.js';
 import { can } from '../data.js';
 import { writeWithPin, writeFail, busy } from '../form.js';
 import { processPhoto } from '../media.js';

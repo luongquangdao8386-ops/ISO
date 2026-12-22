@@ -4,15 +4,15 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 
 ## Hiện trạng ngày 22/12/2026 (mốc trước khi rà)
 - `npm run check`: 121 test máy chủ, quét bí mật đều đạt.
-- `npm run test:ui`: đang chạy lấy mốc.
+- `npm run test:ui`: 58 test đạt (234 giây).
 - App M&E và Checksheet dùng chung phần lõi và đã rà xong (M&E d4.56–d4.62, Checksheet d1.46–d1.54): lỗi lõi tìm được bên đó phải dựng lại trên ISO rồi mới sửa.
 
 ## Bảng theo dõi
 | Phiên | Nội dung | Trạng thái | Kết quả |
 | --- | --- | --- | --- |
-| Mốc | Chạy toàn bộ test trên d4.8 | Đang làm | 121/121 máy chủ |
-| 1 | Lưu dữ liệu, đồng bộ, mất mạng, ghi trùng | Đang làm | |
-| 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Chưa | |
+| Mốc | Chạy toàn bộ test trên d4.8 | Xong | 121/121 máy chủ, 58/58 giao diện |
+| 1 | Lưu dữ liệu, đồng bộ, mất mạng, ghi trùng | Xong | Bản 1.0.0-d4.9: 25 test máy chủ, 19 test giao diện mới (audit1) |
+| 2 | Danh mục, nhập/xuất Excel, phiên bản và ban hành, Kho tệp mẫu | Đang làm | |
 | 3 | Nộp hồ sơ, kỳ đúng hạn/quá hạn, đọc M&E và Checksheet, Kiểm tra ISO | Chưa | |
 | 4 | Đề nghị tài liệu, phân phối/thu hồi, tem QR, khắc phục, khiếu nại, SCAR, sản phẩm không phù hợp | Chưa | |
 | 5 | Đánh giá nội bộ, xem xét lãnh đạo, phủ điều khoản, báo cáo, bản in | Chưa | |
@@ -38,6 +38,28 @@ Rà lần lượt 7 phiên trong cùng một cuộc trò chuyện, xong phiên n
 
 ## Lỗi đã sửa
 
+### Phiên 1 (d4.9) — test `tests/server/audit1.test.mjs` (S…), `tests/ui/audit1.test.mjs` (B…)
+| Lỗi | Test |
+| --- | --- |
+| Google đứt giữa lượt ghi: thao tác kẹt mãi, báo "đã lưu" mà mất bản sửa, trùng mã hồ sơ, máy khác không nhận được dòng. Nay lưu ý định trước khi ghi, gửi lại thì ghi nốt; trigger ghi nốt thao tác dở quá 1 giờ | S1a–S1k, S4 |
+| Ảnh hồ sơ, tệp mẫu, báo cáo, logo bị bỏ vào thùng rác khi đứt giữa lúc lưu rồi gửi lại | S2–S2d |
+| Tải ban đầu trả trang rỗng mãi khi Google chậm; lấy thay đổi sót dòng khi có người đang ghi | S3a–S3d |
+| Biểu chuyển bộ phận, giao việc cho người bộ phận khác: máy họ thiếu hồ sơ con có từ trước | S6a, S6b |
+| Chữ trên 50 000 ký tự báo "lỗi máy chủ", nay chỉ đúng ô sai | S7 |
+| Tên thao tác kiểu `constructor`; phiên bản app tối thiểu bỏ qua phần `-dX.Y` | S5, S5b |
+| Một hồ sơ lỗi chặn cả hàng chờ; hồ sơ nhiều trang gửi thiếu trang khi máy hết chỗ; ảnh đi trước hồ sơ khi đồng hồ chỉnh lùi | B1, B6, B7 |
+| Đọc bộ nhớ máy lỗi, tải lại đứt giữa chừng làm mất danh mục trên máy; hai lượt lấy thay đổi đè nhau | B2, B3, B3b, B10 |
+| Mạng tốt lại mà app không tự gửi; đổi quyền thì màn đang mở giữ dữ liệu cũ; kẹt ở "hôm qua" sau nửa đêm | B4, B4b, B5, B7b |
+| Mất phản hồi rồi bấm Lưu lại thành hai biểu, hai phiếu, hai tệp; mở lại app gửi hai lần | B8–B8c, B13 |
+| Đổi người dùng giữa lượt gửi: hồ sơ gửi dưới tên người sau; xóa nháp để lại trang ảnh | B9, B11 |
+| Đang chờ lưu mà sang màn khác: bị kéo về, mất chữ đang gõ | B12, B12b |
+| Bản mới của app: chạy lẫn mã cũ với màn mới, tải lại lúc đang gõ, app để mở không lên bản mới | B14, B15, B16 |
+
 ## Chờ anh quyết
 
 ## Ghi chú cho phiên sau
+- Sửa tệp trong `js/` xong phải `npm run build` rồi mới chạy `sw.test` (mã băm tệp nằm trong `sw.js`). Tệp js mới phải có trong `sw.js FILES`.
+- Dò lỗi tĩnh: `node tools/review/globals.cjs <g.json> && node tools/review/lint.cjs $PWD <g.json> <kết quả.json>`.
+- Test máy chủ kèm móc dò (`tests/review-hooks.mjs`): `ISO_RESEND=<tệp>` gửi lại mọi thao tác; `ISO_SYNC_PARITY=<tệp>` so máy trạm với máy chủ;
+  `ISO_MUT=<tệp>` gửi dữ liệu hỏng (`ISO_MUT_LONG=60000` thêm chữ dài). Riêng `audit1.test.mjs` cố ý làm hỏng hàm nên có dòng "Service Spreadsheets failed".
+- Test giao diện: `openApp({fault})` trả `'AS_GET'` (mất trước khi tới máy chủ) hoặc `'EXEC_THEN_AS_GET'` (máy chủ đã ghi, mất phản hồi).

@@ -4,8 +4,7 @@
 // Tình trạng tính trên máy (js/periods.js, giống record.status của máy chủ) từ dữ liệu đã đồng bộ + hồ sơ đang chờ gửi.
 import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, resMsg } from '../core.js';
 import { ICON, toast, dialog, $, setViewHtml, wireSearch, freshFilters, listChunk, wireMore } from '../ui.js';
-import { isWide } from '../shell.js';
-import { byId, recs, items, depts, users, userName, today, seesAll, myDepts, itemHay, foldVi, canSeeRecords, canSubmitRecord, canReturnRecord,
+import { byId, items, depts, users, userName, today, seesAll, myDepts, itemHay, foldVi, canSeeRecords, canSubmitRecord, canReturnRecord,
   canRecordFiles, recordCheck, periodTypeOf, recordsOf, recordStatusMap, invalidateRecordStatus, invalidate, recordsOn, evidenceOf, roleLevel } from '../data.js';
 import { enqueue, enqueueAll, queueItems, localFail } from '../sync.js';
 import { navigate, refresh } from '../router.js';

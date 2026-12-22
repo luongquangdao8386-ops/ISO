@@ -1,5 +1,5 @@
 /**
- * ISO · 体系管理 — Code.gs 1.0.0-d4.8
+ * ISO · 体系管理 — Code.gs 1.0.0-d4.9
  * TỆP TẠO TỰ ĐỘNG từ server/src/*.js bằng "npm run build". Không sửa tay.
  * Dán toàn bộ nội dung vào tệp Code.gs của dự án Apps Script ISO (ISO_MayChu_THU / ISO_MayChu_THAT).
  * Không chứa ID, khóa bí mật hay dữ liệu: các giá trị đó nằm trong Thuộc tính tập lệnh.
@@ -13,7 +13,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.8';
+var SERVER_VERSION = '1.0.0-d4.9';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -806,7 +806,7 @@ var TYPE_OVERRIDES_ = {
   set_code: 'STRING', sheet_count: 'INT', uploaded_by: 'STRING', deleted_by: 'STRING', mime_type: 'STRING',
   ref_text: 'STRING', found_by_name: 'STRING', completed_by: 'STRING', verified_by: 'STRING', verify_due: 'DATE', verify_count: 'INT',
   verify_result: 'STRING', seq: 'INT', round: 'INT', atype: 'STRING', assignee_name: 'STRING', done_by: 'STRING',
-  stage: 'STRING', decide_due: 'DATE', exec_due: 'DATE', decided_by: 'STRING', closed_by: 'STRING', need_capa: 'STRING', recheck: 'STRING', hold_place: 'STRING',
+  decide_due: 'DATE', exec_due: 'DATE', decided_by: 'STRING', closed_by: 'STRING', need_capa: 'STRING', recheck: 'STRING', hold_place: 'STRING',
   year: 'INT', stds: 'STRING', plan_month: 'STRING', result: 'STRING', ready_by: 'STRING', started_by: 'STRING', checked_by: 'STRING',
   time_text: 'STRING', place_text: 'STRING', auditee_text: 'STRING',
   meeting_date: 'DATE', chair_name: 'STRING', attendees_text: 'STRING', held_by: 'STRING', stats_at: 'DATETIME'
@@ -1434,6 +1434,7 @@ var SUB_MSG = {
   CLAUSE_INVALID: ['Điều khoản ISO 9001 dạng 4.1, 8.5.2 …', 'ISO 9001条款格式为 4.1、8.5.2 …'],
   OUT_OF_SCOPE: ['Ngoài phạm vi bộ phận của bạn', '超出您的部门范围'],
   TOO_LONG: ['Quá dài', '内容过长'],
+  TEXT_TOO_LONG: ['Nội dung quá dài (tối đa 20 000 ký tự), hãy rút gọn hoặc đính kèm tệp', '内容过长（最多20000个字符），请精简或改为附件'],
   VERSION_OPEN: ['Biểu đang có phiên bản soạn/chờ duyệt/chờ ban hành — xử lý bản đó trước', '该表单已有编写中/待审批/待发布的版本，请先处理'],
   PDF_REQUIRED: ['Cần tải PDF của phiên bản trước', '请先上传该版本的PDF'],
   ITEM_NA: ['Biểu đang Không áp dụng (✕) — dùng lại trước', '该表单为不适用（✕），请先恢复使用'],
@@ -3271,6 +3272,23 @@ var PUBLIC_ACTIONS_ = { 'auth.login': 1, 'system.getPublicState': 1, 'system.hea
 /** Action được chạy khi bảo trì */
 var MAINTENANCE_ALLOW_ = { 'system.health': 1, 'system.getPublicState': 1, 'auth.logout': 1 };
 
+/**
+ * Một ô Sheets chứa tối đa 50 000 ký tự: chữ quá dài báo lỗi đúng ô nhập (TEXT_TOO_LONG) thay vì để Google ném lỗi giữa chừng (d4.9).
+ * Trả danh sách trường (vd note_vi, items[3].name_vi, op.payload.note).
+ */
+var TEXT_MAX_ = 20000;
+function longTextFields_(v, path, depth, out) {
+  if (out.length >= 10 || depth > 6 || v === null || v === undefined) return out;
+  if (typeof v === 'string') {
+    if (v.length > TEXT_MAX_) out.push(path || 'payload');
+  } else if (Array.isArray(v)) {
+    for (var i = 0; i < v.length; i++) longTextFields_(v[i], path + '[' + i + ']', depth + 1, out);
+  } else if (typeof v === 'object') {
+    Object.keys(v).forEach(function (k) { if (!/_b64$/.test(k)) longTextFields_(v[k], path ? path + '.' + k : k, depth + 1, out); });
+  }
+  return out;
+}
+
 function doPost(e) {
   var t0 = Date.now();
   var res;
@@ -3282,7 +3300,9 @@ function doPost(e) {
     if (!req || typeof req !== 'object' || Array.isArray(req)) {
       res = envelope_({}, { ok: false, code: 'VALIDATION_ERROR', errors: [fieldError_('body', 'INVALID_VALUE')] });
     } else {
-      res = apiDispatch_(req);
+      var tooLong = req.payload && typeof req.payload === 'object' ? longTextFields_(req.payload, '', 0, []) : [];
+      res = tooLong.length ? envelope_(req, { ok: false, code: 'VALIDATION_ERROR', errors: tooLong.map(function (f) { return fieldError_(f.replace(/^op\.payload\./, ''), 'TEXT_TOO_LONG'); }) })
+        : apiDispatch_(req);
     }
   } catch (err2) {
     res = internalError_({}, err2);
