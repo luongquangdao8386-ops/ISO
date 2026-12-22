@@ -131,7 +131,7 @@ export async function renderMreviewForm(view, { shell, params }) {
     if (res.ok) {
       await afterCommit();
       toast(editing ? bi('form.saved') : bi('mr.created_ok', { C: esc((res.data && res.data.record && res.data.record.code) || '') }), 'ok');
-      navigate('/mreview/' + encodeURIComponent(p.review_id), { replace: true });
+      navigate('/mreview/' + encodeURIComponent(p.review_id), { replace: true, from: view });
       return;
     }
     if (res.code === 'VALIDATION_ERROR') { showErrors(form, res.errors); return; }
@@ -243,7 +243,7 @@ export async function renderMreview(view, ctx) {
       <p class="muted small">${bi('mr.dec_hint')}</p>
     </section>`;
 
-  const reload = async () => { await afterCommit(); refresh(); };
+  const reload = async () => { await afterCommit(); refresh(view); };
   const loadStats = async () => {
     const box = $('#mr-sections', view);
     if (!box || !draft) return;

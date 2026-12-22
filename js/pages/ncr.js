@@ -4,14 +4,14 @@
 // và đóng (PIN), hủy phiếu (PIN), in phiếu / biên bản xử lý (báo cáo PDF / Excel); /ncr/:id/edit: sửa phiếu.
 // Ghi cần mạng (ảnh / tệp vào hàng chờ như hồ sơ, có mạng tự gửi). Quyền phía app chỉ để ẩn/hiện nút (data.js); máy chủ kiểm lại và trả
 // FORBIDDEN / lỗi dữ liệu trước khi hỏi PIN.
-import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes } from '../core.js';
+import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, resMsg } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
 import { byId, recs, depts, users, userName, isSecretary, roleLevel, today, addDaysIso, can, capaOn, CAPA_SEVERITIES, ncrOn, NCR_STAGES,
   NCR_DISPOSITIONS, NCR_TOP_DISPOSITIONS, canCreateNcr, canEditNcr, canDecideNcr, canDecideTop, canCloseNcr, canCancelNcr, canNcrFiles,
   ncrOverdue, ncrNeedsRecheck, canCreateCapa } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
-import { enqueue, queueItems } from '../sync.js';
+import { enqueue, queueItems, localFail } from '../sync.js';
 import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
 import { docButton, wireDocButtons, checkFile, recordFileKind, mimeOf, KIND_ACCEPT, viewImage } from '../files.js';
 import { processPhoto } from '../media.js';
@@ -205,7 +205,7 @@ export async function renderNcrForm(view, { shell, params }) {
     if (r.ok) {
       await afterCommit();
       toast(editing ? bi('form.saved') : bi('capa.created_ok', { C: esc((r.data && r.data.record && r.data.record.code) || '') }), 'ok');
-      navigate('/ncr/' + encodeURIComponent(p.ncr_id), { replace: true });
+      navigate('/ncr/' + encodeURIComponent(p.ncr_id), { replace: true, from: view });
       return;
     }
     if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
@@ -397,7 +397,7 @@ export async function renderNcr(view, ctx) {
     ${!online && btns.length ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
   wireDocButtons(view);
-  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); refresh(view); };
   const on = (sel, fn) => view.querySelectorAll(sel).forEach((b) => b.addEventListener('click', async () => { busy(b, true); try { await fn(b); } finally { busy(b, false); } }));
   on('#ncr-decide', async () => {
     let prev = null;
@@ -471,13 +471,12 @@ export async function renderNcr(view, ctx) {
           { entity_type: 'DOCUMENT', entity_id: '', parent_id: n.ncr_id, expected_version: 0 });
         added++;
       }
-    } finally { busy(lab, false); }
+    } catch (err) { toast(esc(resMsg(localFail(err))), 'err'); } finally { busy(lab, false); }
     if (!added) return;
     await updateSyncStatus();
     toast(bi('capa.files_added', { N: added }), 'ok');
     if (navigator.onLine && !app.offline) await syncNow({ quiet: true });
-    if (ctx.isCurrent && !ctx.isCurrent()) return;
-    refresh();
+    refresh(view);
   });
 }
 

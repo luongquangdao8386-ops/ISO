@@ -4,14 +4,14 @@
 // tra hiệu lực, kiểm tra hiệu lực (PIN), hủy phiếu (PIN), in phiếu (báo cáo PDF / Excel); /capa/:id/edit: sửa phiếu.
 // Ghi cần mạng (ảnh / tệp vào hàng chờ như hồ sơ, có mạng tự gửi). Quyền phía app chỉ để ẩn/hiện nút (data.js); máy chủ kiểm lại và trả
 // FORBIDDEN trước khi hỏi PIN.
-import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, hasLabel, L } from '../core.js';
+import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, hasLabel, resMsg, L } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
 import { byId, recs, items, depts, users, userName, isSecretary, roleLevel, today, addDaysIso, can, capaOn, CAPA_SOURCES, canCreateCapa, auditLead,
   canEditCapa, canDoCapaAction, canVerifyCapa, canCancelCapa, canCapaFiles, capaOverdue, capaActsOf, CAPA_PARTY_SOURCES, CAPA_SEVERITIES,
   capaIsParty, capaReplyLate, capaForms, CAPA_FORM_SETTING, complaintOn } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { app, afterCommit, syncNow, updateSyncStatus } from '../app.js';
-import { enqueue, queueItems } from '../sync.js';
+import { enqueue, queueItems, localFail } from '../sync.js';
 import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
 import { docButton, wireDocButtons, checkFile, recordFileKind, mimeOf, KIND_ACCEPT, viewImage } from '../files.js';
 import { processPhoto } from '../media.js';
@@ -334,7 +334,7 @@ export async function renderCapaForm(view, { shell, params, query }) {
       if (r.ok) {
         await afterCommit();
         toast(editing ? bi('form.saved') : bi('capa.created_ok', { C: esc((r.data && r.data.record && r.data.record.code) || '') }), 'ok');
-        navigate('/capa/' + encodeURIComponent(p.capa_id), { replace: true });
+        navigate('/capa/' + encodeURIComponent(p.capa_id), { replace: true, from: view });
         return;
       }
       if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
@@ -590,7 +590,7 @@ export async function renderCapa(view, ctx) {
     ${!online && acts2.length ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
   wireDocButtons(view);
-  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); refresh(view); };
   const on = (sel, fn) => view.querySelectorAll(sel).forEach((b) => b.addEventListener('click', async () => { busy(b, true); try { await fn(b); } finally { busy(b, false); } }));
   const actById = (id) => acts.find((a) => a.action_id === id);
   // Thêm / sửa hành động: lỗi thì mở lại hộp thoại với chữ đã gõ
@@ -746,13 +746,12 @@ export async function renderCapa(view, ctx) {
           { entity_type: 'DOCUMENT', entity_id: '', parent_id: c.capa_id, expected_version: 0 });
         added++;
       }
-    } finally { busy(lab, false); }
+    } catch (err) { toast(esc(resMsg(localFail(err))), 'err'); } finally { busy(lab, false); }
     if (!added) return;
     await updateSyncStatus();
     toast(bi('capa.files_added', { N: added }), 'ok');
     if (navigator.onLine && !app.offline) await syncNow({ quiet: true });
-    if (ctx.isCurrent && !ctx.isCurrent()) return;
-    refresh();
+    refresh(view);
   });
 }
 

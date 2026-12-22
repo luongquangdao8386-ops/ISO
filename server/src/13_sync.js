@@ -4,35 +4,36 @@
 /** Đọc bảng lâu hơn hạn của trang thì vẫn gửi bản ghi thêm từng này nữa rồi mới ngắt (không thì trang rỗng lặp mãi, d4.9) */
 var SYNC_PAGE_MIN_MS_ = 4000;
 
+/** parent: bản ghi hiện theo phạm vi của bảng cha (hồ sơ theo biểu, hành động theo phiếu, câu hỏi theo đợt) */
 var SYNC_ENTITIES_ = [
   { type: 'DEPT', sheet: 'Depts' },
   { type: 'GROUP', sheet: 'Groups' },
   { type: 'ITEM', sheet: 'Items', scoped: true },
   { type: 'CLAUSE', sheet: 'Clauses' },
   // Phiên bản (1b): theo phạm vi của biểu; cấp 1 (Tra cứu) chỉ nhận bản đang hiệu lực và lỗi thời
-  { type: 'VERSION', sheet: 'Versions', scoped: 'item' },
+  { type: 'VERSION', sheet: 'Versions', scoped: 'item', parent: 'Items' },
   // Hồ sơ (1c): theo phạm vi của biểu; cấp 2+ và Thư ký ISO (cấp 1 Tra cứu không xem hồ sơ)
-  { type: 'RECORD', sheet: 'Records', scoped: 'record' },
+  { type: 'RECORD', sheet: 'Records', scoped: 'record', parent: 'Items' },
   // Ngày có hồ sơ từ M&E / Checksheet (2a): như hồ sơ — cấp 2+ và Thư ký ISO, theo phạm vi của biểu
-  { type: 'EVIDENCE', sheet: 'Evidence', scoped: 'record' },
+  { type: 'EVIDENCE', sheet: 'Evidence', scoped: 'record', parent: 'Items' },
   // Phiếu đề nghị tài liệu (2d): cấp 2+ / Thư ký ISO — phiếu của mình, của bộ phận mình
   { type: 'DOCREQ', sheet: 'DocRequests', scoped: 'docreq' },
   // Sổ phân phối & thu hồi (2d): như hồ sơ — cấp 2+ và Thư ký ISO, theo phạm vi của biểu
-  { type: 'DIST', sheet: 'Distributions', scoped: 'record' },
+  { type: 'DIST', sheet: 'Distributions', scoped: 'record', parent: 'Items' },
   // Kho tệp mẫu (2e): tệp đang dùng — mọi cấp; tệp đã thay — cấp 3+, Thư ký ISO; tệp đã bỏ — xóa khỏi máy (TOMBSTONE)
   { type: 'TPL', sheet: 'TplFiles', scoped: 'tpl' },
   // Khắc phục (3a): phiếu — cấp 2+ / Thư ký ISO, bộ phận mình, phiếu mình lập / phụ trách / có hành động mình phụ trách; hành động theo phiếu
   { type: 'CAPA', sheet: 'Capas', scoped: 'capa' },
-  { type: 'CAPA_ACT', sheet: 'CapaActions', scoped: 'capa_act' },
+  { type: 'CAPA_ACT', sheet: 'CapaActions', scoped: 'capa_act', parent: 'Capas' },
   // Sản phẩm không phù hợp (3c): cấp 2+ / Thư ký ISO, bộ phận mình, phiếu mình lập / phụ trách
   { type: 'NCR', sheet: 'Ncrs', scoped: 'ncr' },
   // Đánh giá nội bộ (4a): chương trình — cấp 2+, Thư ký ISO, Đánh giá viên; đợt — Thư ký ISO, Đánh giá viên, người trong đoàn, cấp 2+ của
   // bộ phận được đánh giá; checklist, phát hiện theo đợt
   { type: 'AUD_PROG', sheet: 'AuditPrograms', scoped: 'aud_prog' },
   { type: 'AUDIT', sheet: 'Audits', scoped: 'audit' },
-  { type: 'AUD_CHK', sheet: 'AuditChecks', scoped: 'aud_chk' },
+  { type: 'AUD_CHK', sheet: 'AuditChecks', scoped: 'aud_chk', parent: 'Audits' },
   // Phát hiện đánh giá (4b): theo đợt, như checklist
-  { type: 'AUD_FND', sheet: 'AuditFindings', scoped: 'aud_chk' },
+  { type: 'AUD_FND', sheet: 'AuditFindings', scoped: 'aud_chk', parent: 'Audits' },
   // Xem xét lãnh đạo (4c): Thư ký ISO, cấp 3+, người phụ trách một quyết định
   { type: 'MREVIEW', sheet: 'MgmtReviews', scoped: 'mreview' }
 ];
@@ -146,6 +147,31 @@ function clientSettings_() {
   return out;
 }
 
+/** Người dùng luôn thấy (hoặc luôn không thấy) mọi dòng của bảng cha: bảng cha đổi không làm đổi việc thấy bảng con */
+function syncSeesAll_(u, parent) {
+  if (parent === 'Audits' && u.auditor) return true;
+  return seesAllDepts_(u) && (parent !== 'Audits' || isSecretary_(u) || Number(u.role_level) >= 2);
+}
+
+/**
+ * Bản ghi cha đổi sau cursor → {khóa cha: mốc}. Biểu chuyển bộ phận, thêm người vào đoàn đánh giá, giao hành động cho người bộ phận khác: hồ sơ,
+ * câu hỏi, hành động có từ trước không đổi mốc nên người vừa thấy (hoặc vừa mất quyền xem) bản ghi cha không bao giờ nhận được chúng (d4.9).
+ */
+function syncParentRevs_(ctx, st, tc, aux, parent, cursor, head) {
+  aux.revs = aux.revs || {};
+  if (aux.revs[parent] !== undefined) return aux.revs[parent];
+  var out = null;
+  if (Number(stateGet_(st, 'table_rev.' + parent, 0)) > cursor && !syncSeesAll_(ctx.user, parent)) {
+    var key = sheetSchema_(parent).key;
+    tc.rows(parent).forEach(function (r) {
+      var rr = Number(r.sync_revision || 0);
+      if (rr > cursor && rr <= head) { out = out || {}; out[r[key]] = rr; }
+    });
+  }
+  aux.revs[parent] = out;
+  return out;
+}
+
 function syncChanges_(ctx) {
   var p = ctx.req.payload || {};
   var cursor = Number(p.cursor);
@@ -154,19 +180,25 @@ function syncChanges_(ctx) {
   var st = readState_();
   var head = Number(stateGet_(st, 'sync_revision', 0));
   var changes = [];
-  var ents = syncEntities_().filter(function (ent) { return Number(stateGet_(st, 'table_rev.' + ent.sheet, 0)) > cursor; });
+  var moved = function (sheet) { return Number(stateGet_(st, 'table_rev.' + sheet, 0)) > cursor; };
+  var ents = syncEntities_().filter(function (ent) { return moved(ent.sheet) || (ent.parent && moved(ent.parent) && !syncSeesAll_(ctx.user, ent.parent)); });
   var tc = ents.length ? tableCache_(ents.map(function (e) { return e.sheet; }), st) : null;
   var aux = { tc: tc };
   ents.forEach(function (ent) {
     var key = sheetSchema_(ent.sheet).key;
+    var ups = ent.parent ? syncParentRevs_(ctx, st, tc, aux, ent.parent, cursor, head) : null;
+    var upKey = ups ? sheetSchema_(ent.parent).key : '';
+    if (!ups && !moved(ent.sheet)) return;
     tc.rows(ent.sheet).forEach(function (r) {
       // Mốc dòng lớn hơn mốc chung: thao tác khác đang ghi dở (ghi dòng trước, nâng mốc sau) → lần sau lấy trọn
       var rr = Number(r.sync_revision || 0);
-      if (!(rr > cursor) || rr > head) return;
+      if (rr > head) return;
+      if (ups && ups[r[upKey]] > rr) { if (r.archived_at && !(rr > cursor)) return; rr = ups[r[upKey]]; }
+      if (!(rr > cursor)) return;
       var o = r.archived_at ? null : syncProject_(ctx, ent, r, aux);
       changes.push({
         entity_type: ent.type, entity_id: r[key], op: o ? 'UPSERT' : 'TOMBSTONE',
-        record_version: r.record_version, sync_revision: r.sync_revision, data: o
+        record_version: r.record_version, sync_revision: rr, data: o
       });
     });
   });

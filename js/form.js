@@ -1,6 +1,7 @@
 // Thành phần biểu mẫu dùng chung (lấy từ M&E): ô song ngữ, ngày, số, chọn, lỗi theo trường, ghi trực tuyến chịu mất phản hồi
-import { bi, biText, esc, api, uuid, fmtDate, fmtNumber, L, session, resMsg } from './core.js';
+import { bi, biText, esc, api, uuid, madeHere, settleIds, fmtDate, fmtNumber, L, session, resMsg } from './core.js';
 import { getMeta, setMeta, noteWriteChanges } from './sync.js';
+import { sameSig, LONG_TEXT } from './sync-rules.js';
 import { isWide } from './shell.js';
 import { $, $$, toast, askPin } from './ui.js';
 import { reauth } from './auth.js';
@@ -68,8 +69,16 @@ export function parseNumberInput(s, { negative = false, integer = false } = {}) 
   return { value: v, error: null, ambiguous };
 }
 
+/** Số hiện trong ô nhập: đủ số lẻ đang có (5.4.1: chỉ làm tròn khi hiển thị, giá trị lưu không làm tròn — trước d4.9 0,0125 thành 0,013) */
+export function fmtInput(v) {
+  if (v === null || v === undefined || v === '' || isNaN(Number(v))) return '';
+  const n = Number(Number(v).toPrecision(15)); // bỏ nhiễu dấu phẩy động (0.1 + 0.2)
+  const m = /(?:\.(\d+))?(?:e-(\d+))?$/.exec(String(n));
+  return fmtNumber(n, Math.min(20, (m[1] || '').length + Number(m[2] || 0)));
+}
+
 export function numberInput(id, labelKey, value, { integer = false, hint = '', required = false } = {}) {
-  return fieldWrap(id, labelKey, `<input class="inp num" id="f-${esc(id)}" name="${esc(id)}" type="text" inputmode="${integer ? 'numeric' : 'decimal'}" value="${esc(value === null || value === undefined || value === '' ? '' : fmtNumber(value))}" data-num="${integer ? 'int' : 'dec'}" autocomplete="off">
+  return fieldWrap(id, labelKey, `<input class="inp num" id="f-${esc(id)}" name="${esc(id)}" type="text" inputmode="${integer ? 'numeric' : 'decimal'}" value="${esc(fmtInput(value))}" data-num="${integer ? 'int' : 'dec'}" data-orig="${esc(fmtInput(value))}" autocomplete="off">
     <div class="amb" hidden></div>`, { hint, required });
 }
 
@@ -108,16 +117,24 @@ export function wireForm(root) {
   });
   $$('input[data-num]', root).forEach((i) => {
     const amb = i.parentElement.querySelector('.amb');
+    // Hiện/ẩn dòng nhắc sau một nhịp: rời ô bằng cách bấm Lưu thì nút không bị đẩy đi chỗ khác giữa lúc bấm (d4.9 — trước đó lần bấm đó mất)
+    const paintAmb = () => setTimeout(() => { if (amb) amb.hidden = i.dataset.amb !== '1'; }, 250);
     i.addEventListener('blur', () => {
+      if (pendingAmb(i)) return; // còn chờ bấm Đúng
       const r = parseNumberInput(i.value, { integer: i.dataset.num === 'int' });
-      i.dataset.confirmed = '';
-      if (r.error || r.value === null) { if (amb) amb.hidden = true; return; }
-      i.value = fmtNumber(r.value);
-      if (r.ambiguous && amb) {
-        amb.hidden = false;
-        amb.innerHTML = `${bi('field.number_ambiguous', { A: fmtNumber(r.value) })} <button type="button" class="btn tiny">${bi('btn.confirm')}</button>`;
-        amb.querySelector('button').addEventListener('click', () => { i.dataset.confirmed = '1'; amb.hidden = true; });
-      } else if (amb) amb.hidden = true;
+      const same = i.value === i.dataset.orig || (i.dataset.confirmed === '1' && i.value === i.dataset.shown);
+      if (!same) i.dataset.confirmed = '';
+      i.dataset.amb = '';
+      if (r.error || r.value === null) { paintAmb(); return; }
+      i.value = fmtInput(r.value);
+      if (r.ambiguous && !same && amb) {
+        // "12,350" hiện lại thành "12,35": nhớ là còn chờ xác nhận (d4.9 — trước đó chữ đã đổi dạng nên Lưu không hỏi nữa)
+        i.dataset.amb = '1';
+        i.dataset.shown = i.value;
+        paintAmb();
+        amb.innerHTML = `${bi('field.number_ambiguous', { A: fmtInput(r.value) })} <button type="button" class="btn tiny">${bi('btn.confirm')}</button>`;
+        amb.querySelector('button').addEventListener('click', () => { i.dataset.confirmed = '1'; i.dataset.amb = ''; amb.hidden = true; });
+      } else paintAmb();
     });
   });
   $$('input[data-upper]', root).forEach((i) => i.addEventListener('input', () => { const p = i.selectionStart; i.value = i.value.toUpperCase(); try { i.setSelectionRange(p, p); } catch (e) { /* bỏ qua */ } }));
@@ -161,16 +178,30 @@ export function readField(root, id) {
   if (el.dataset.date === 'native') return el.value || '';
   if (el.dataset.num) { const r = parseNumberInput(el.value, { integer: el.dataset.num === 'int' }); return r.error ? NaN : r.value; }
   if (el.type === 'checkbox') return el.checked;
-  return el.value.trim();
+  return el.value.trim().normalize('NFC'); // chữ dấu tách rời (NFD) → dạng dựng sẵn, cùng dạng với chữ gõ trên iPhone
 }
 
-/** Ô số mơ hồ ("12,350") phải bấm Đúng một lần trước khi lưu (5.4.2) */
+const pendingAmb = (i) => i.dataset.amb === '1' && i.value === i.dataset.shown;
+
+/**
+ * Ô số mơ hồ ("12,350") phải bấm Đúng một lần trước khi lưu (5.4.2). Số đang lưu, không sửa thì không hỏi
+ * (d4.9 — trước đó hồ sơ đang có 12,345 bấm Lưu không được mà không báo gì).
+ */
 export function unconfirmedAmbiguous(root) {
-  return $$('input[data-num]', root).find((i) => { const r = parseNumberInput(i.value); return r.ambiguous && i.dataset.confirmed !== '1'; }) || null;
+  return $$('input[data-num]', root).find((i) => {
+    if (i.closest('[hidden]')) return false;
+    if (pendingAmb(i)) return true;
+    return parseNumberInput(i.value, { integer: i.dataset.num === 'int' }).ambiguous && i.dataset.confirmed !== '1' && i.value !== i.dataset.orig;
+  }) || null;
 }
 
 /** Hiện lỗi theo trường (errors[] của máy chủ hoặc lỗi trên máy) */
 export function showErrors(root, errors) {
+  // Đã sang màn khác trong lúc chờ lưu: báo nổi, không ghi vào biểu mẫu đã gỡ (không ai thấy, tưởng đã lưu)
+  if (!root.isConnected) {
+    toast(`${bi('form.left_not_saved')}: ${esc((errors || []).map((e) => (e.message_vi ? `${e.message_vi} · ${e.message_zh || ''}` : L[e.key] ? biText(e.key, e.vars) : e.code)).join('; '))}`, 'err');
+    return;
+  }
   $$('.ferr', root).forEach((e) => { e.textContent = ''; });
   $$('.fld.bad', root).forEach((e) => e.classList.remove('bad'));
   let first = null;
@@ -190,17 +221,56 @@ export function showErrors(root, errors) {
 
 const UNSURE = new Set(['UNKNOWN_RESULT', 'INTERNAL_ERROR', 'RECOVERY_REQUIRED']);
 
+/* Lần ghi chưa rõ kết quả (d4.9): mất sóng tới hết các lần thử, hoặc app bị tắt giữa lúc lưu, mà máy chủ có thể đã ghi. Bấm Lưu lại cùng nội dung
+ * thì dùng lại đúng mã thao tác và mã hồ sơ của lần trước — trước đây mỗi lần bấm là một mã mới nên thành hai hồ sơ. */
+const SENT_KEEP_MS = 30 * 60000;
+const NO_NOTE = /^link\.set$/; // có mã kết nối: không ghi xuống máy
+const sentKey = (action) => 'sent:' + action;
+/** Bản sao để nhận lại các mã đã gửi; chuỗi dài (tệp) bỏ trống, nội dung lấy từ lần bấm này (đã so bằng mã băm) */
+const slim = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'string' && x.length > LONG_TEXT ? null : x)));
+function restore(payload, old) {
+  for (const k of Object.keys(old)) {
+    if (old[k] === null) continue;
+    if (typeof old[k] === 'object' && payload[k] && typeof payload[k] === 'object') restore(payload[k], old[k]);
+    else payload[k] = old[k];
+  }
+}
+async function sentBefore(action, payload, expected_version) {
+  const s = await getMeta(sentKey(action));
+  const same = s && s.user_id === (session.user && session.user.user_id) && s.epoch === session.epoch && Math.abs(Date.now() - s.at) < SENT_KEEP_MS
+    && s.expected_version === expected_version && s.sig === sameSig(payload, madeHere);
+  return same ? s : null;
+}
+async function noteSent(action, payload, expected_version, operation_id) {
+  if (NO_NOTE.test(action)) return;
+  await setMeta(sentKey(action), {
+    user_id: session.user && session.user.user_id, epoch: session.epoch, at: Date.now(), expected_version,
+    sig: sameSig(payload, madeHere), payload: slim(payload), operation_id
+  }).catch(() => {});
+}
+
 /**
  * Ghi có xác nhận: mất phản hồi → hỏi sync.getOperationStatus → gửi lại đúng operation_id (3.3, PoC P-01).
- * Trả phản hồi cuối (ok + COMMITTED, hoặc lỗi).
+ * Trả phản hồi cuối (ok + COMMITTED, hoặc lỗi). Bấm lại sau khi mất phản hồi: payload được đổi về đúng mã hồ sơ đã gửi lần trước.
  */
-export async function writeOnline(action, payload, { expected_version = 0, reauth = null, timeoutMs = 0 } = {}) {
-  const operation_id = uuid();
+export async function writeOnline(action, payload, opts = {}) {
+  const expected_version = opts.expected_version || 0;
+  const old = await sentBefore(action, payload, expected_version);
+  const operation_id = old ? old.operation_id : uuid();
+  if (old) restore(payload, old.payload); else await noteSent(action, payload, expected_version, operation_id);
+  const r = await writeTries(action, payload, { ...opts, expected_version, operation_id });
+  r.operation_id = operation_id;
+  if (r.ok || !(UNSURE.has(r.code) || r.code === 'SERVER_BUSY' || r.code === 'NETWORK_ERROR')) await setMeta(sentKey(action), null).catch(() => {});
+  if (r.ok) settleIds(payload);
+  return r;
+}
+
+async function writeTries(action, payload, { expected_version, reauth: token = null, timeoutMs = 0, operation_id }) {
   // changes_since: máy chủ ghi xong kèm thay đổi từ cursor đang lưu → afterCommit không phải gọi sync.changes thêm một lượt
   const since = await getMeta('cursor').catch(() => null);
   const opts = { write: true, operation_id, expected_version, changes_since: since };
   if (timeoutMs) opts.timeoutMs = timeoutMs;
-  if (reauth) opts.reauth_token = reauth;
+  if (token) opts.reauth_token = token;
   const done = (res) => { if (res && res.ok && res.changes) noteWriteChanges(since, res.changes); return res; };
   let r = done(await api(action, payload, opts));
   for (const wait of [1500, 4000, 8000]) {

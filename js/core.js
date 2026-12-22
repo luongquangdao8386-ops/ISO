@@ -55,7 +55,17 @@ export function isValidExecUrl(u) {
 }
 
 /* ---------------- UUID (3.3) ---------------- */
+const made = new Set();
+/** Mã do chính app tạo trong lần mở này (d4.9: nhận ra hai lần bấm Lưu cùng một nội dung) */
+export function madeHere(id) { return made.has(id); }
+/** Nội dung đã lên máy chủ hoặc đã vào hàng chờ: các mã trong đó là hồ sơ có thật, không còn là "mã mới của lần bấm này" */
+export function settleIds(payload) { JSON.stringify(payload, (k, v) => { if (typeof v === 'string') made.delete(v); return v; }); }
 export function uuid() {
+  const id = newUuid();
+  made.add(id);
+  return id;
+}
+function newUuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
@@ -234,6 +244,14 @@ export const idb = {
   put: (db, store, key, val) => tx(db, store, 'readwrite', (s) => { s.put(val, key); }),
   del: (db, store, key) => tx(db, store, 'readwrite', (s) => { s.delete(key); }),
   clear: (db, store) => tx(db, store, 'readwrite', (s) => { s.clear(); }),
+  /** Nhiều lần ghi trong MỘT giao dịch: fn(tên kho → kho) — đứt giữa chừng thì không ghi gì (d4.9) */
+  multi: (db, stores, fn) => withDb(db, (d) => new Promise((res, rej) => {
+    const t = d.transaction(stores, 'readwrite');
+    t.oncomplete = () => res();
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('IndexedDB abort'));
+    try { fn((name) => t.objectStore(name)); } catch (e) { try { t.abort(); } catch (e2) { /* đã đóng */ } rej(e); }
+  })),
   all: (db, store) => withDb(db, (d) => new Promise((res, rej) => {
     const out = [];
     const req = d.transaction(store).objectStore(store).openCursor();

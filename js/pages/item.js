@@ -133,7 +133,7 @@ export async function renderItem(view, { shell, params, query }) {
   wireDocButtons(view);
   wireTplButtons(view);
   await wireItemRecords(view, it);
-  const again = async (key) => { await afterCommit(); toast(bi(key), 'ok'); refresh(); };
+  const again = async (key) => { await afterCommit(); toast(bi(key), 'ok'); refresh(view); };
   const on = (id, fn) => { const b = $('#' + id, view); if (b) b.addEventListener('click', async () => { if (!navigator.onLine) { toast(bi('sync.need_network'), 'err'); return; } busy(b, true); try { await fn(); } finally { busy(b, false); } }); };
   on('it-na', async () => {
     const rq = await approvedCancelFor(it.item_id);
@@ -248,7 +248,7 @@ export async function renderItemForm(view, { shell, params, query }) {
     busy(btn, true);
     const res = await writeOnline('item.edit', p, { expected_version: isNew ? 0 : it.record_version });
     busy(btn, false);
-    if (res.ok) { toast(bi('form.saved'), 'ok'); await afterCommit(); navigate('/item/' + encodeURIComponent(p.item_id), { replace: true }); return; }
+    if (res.ok) { toast(bi('form.saved'), 'ok'); await afterCommit(); navigate('/item/' + encodeURIComponent(p.item_id), { replace: true, from: view }); return; }
     if (res.code === 'VALIDATION_ERROR') { showErrors(form, res.errors); return; }
     writeFail(res);
   });

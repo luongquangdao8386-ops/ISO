@@ -148,9 +148,9 @@ async function clauseDialog(pg, r, forms, editable) {
   return v;
 }
 
-async function saveNa(pg, na) {
+async function saveNa(pg, na, view) {
   const res = await writeOnline('iaudit.program.save', { program_id: pg.program_id, na }, { expected_version: pg.record_version });
-  if (res.ok) { await afterCommit(); refresh(); return true; }
+  if (res.ok) { await afterCommit(); refresh(view); return true; }
   writeFail(res);
   return false;
 }
@@ -228,7 +228,7 @@ export async function renderAudits(view, ctx) {
     <p class="muted small">${bi('aud.how')}</p>
   </div>`;
   wireYears();
-  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); refresh(view); };
   const on = (sel, fn) => view.querySelectorAll(sel).forEach((b) => b.addEventListener('click', async () => { busy(b, true); try { await fn(b); } finally { busy(b, false); } }));
   view.querySelectorAll('[data-std]').forEach((b) => b.addEventListener('click', () => { covStd = b.dataset.std; covF = ''; refresh(); }));
   view.querySelectorAll('[data-cf]').forEach((b) => b.addEventListener('click', () => { covF = b.dataset.cf; refresh(); }));
@@ -242,7 +242,7 @@ export async function renderAudits(view, ctx) {
       if (!v.reason) { toast(bi('aud.na_need_reason'), 'err'); return; }
       na.push({ c: r.clause.clause_id, r: v.reason });
     }
-    await saveNa(pg, na);
+    await saveNa(pg, na, view);
   }));
   on('#aud-na-all', async () => {
     const names = await scopeNames();
@@ -251,7 +251,7 @@ export async function renderAudits(view, ctx) {
     const reason = await askText('aud.na_all_title', 'aud.na_reason', { required: true, value: def, note: biText('aud.na_all_note', { N: list.length, S: biText('aud.std.' + covStd) }) });
     if (reason === null) return;
     const na = (pg.na_json || []).concat(list.map((r) => ({ c: r.clause.clause_id, r: reason.slice(0, 200) })));
-    if (await saveNa(pg, na)) toast(bi('aud.na_all_ok', { N: list.length }), 'ok');
+    if (await saveNa(pg, na, view)) toast(bi('aud.na_all_ok', { N: list.length }), 'ok');
   });
   on('#aud-submit', async () => {
     const res = await writeOnline('iaudit.program.submit', { program_id: pg.program_id }, { expected_version: pg.record_version });
@@ -354,7 +354,7 @@ export async function renderProgramForm(view, ctx) {
       await afterCommit();
       toast(bi(editing ? 'form.saved' : 'aud.prog_created_ok', { C: esc((r.data && r.data.record && r.data.record.code) || '') }), 'ok');
       curYear = editing ? Number(pg.year) : p.year;
-      navigate('/audits?y=' + curYear, { replace: true });
+      navigate('/audits?y=' + curYear, { replace: true, from: view });
       return;
     }
     if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
@@ -536,7 +536,7 @@ export async function renderAuditForm(view, ctx) {
     if (r.ok) {
       await afterCommit();
       toast(bi(editing ? 'form.saved' : 'aud.added_ok'), 'ok');
-      navigate(editing ? '/audit/' + encodeURIComponent(p.audit_id) : '/audits?y=' + y, { replace: true });
+      navigate(editing ? '/audit/' + encodeURIComponent(p.audit_id) : '/audits?y=' + y, { replace: true, from: view });
       return;
     }
     if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
@@ -835,7 +835,7 @@ export async function renderAudit(view, ctx) {
     }).join('')}</div>` : ''}
     ${!online && (btns.length || editChecks || recordable) ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
-  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey, vars) => { await afterCommit(); if (msgKey) toast(bi(msgKey, vars), 'ok'); refresh(view); };
   const on = (sel, fn) => view.querySelectorAll(sel).forEach((b) => b.addEventListener('click', async () => { busy(b, true); try { await fn(b); } finally { busy(b, false); } }));
   const step = async (action, payload, okKey) => {
     const res = await writeOnline(action, payload, { expected_version: a.record_version });
@@ -850,7 +850,7 @@ export async function renderAudit(view, ctx) {
     const reason = await askText(a.code ? 'aud.cancel' : 'aud.remove', 'field.reason', { required: !!a.code, note: biText(a.code ? 'aud.cancel_note' : 'aud.remove_note') });
     if (reason === null) return;
     const res = await writeOnline('iaudit.cancel', { audit_id: a.audit_id, reason }, { expected_version: a.record_version });
-    if (res.ok) { await afterCommit(); toast(bi('aud.cancelled_ok'), 'ok'); navigate('/audits?y=' + (pg ? pg.year : ''), { replace: true }); return; }
+    if (res.ok) { await afterCommit(); toast(bi('aud.cancelled_ok'), 'ok'); navigate('/audits?y=' + (pg ? pg.year : ''), { replace: true, from: view }); return; }
     writeFail(res);
   });
   on('#aud-suggest', async () => {

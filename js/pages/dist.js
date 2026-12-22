@@ -90,11 +90,11 @@ export async function renderDist(view, ctx) {
   const rb = $('#dist-recall', view);
   if (rb) rb.addEventListener('click', async () => {
     const list = shown.filter((x) => sel.has(x.d.dist_id));
-    if (await recallDialog(list)) { sel.clear(); await afterCommit(); refresh(); }
+    if (await recallDialog(list)) { sel.clear(); await afterCommit(); refresh(view); }
   });
   $$('[data-open]', view).forEach((b) => b.addEventListener('click', async () => {
     const x = all.find((y) => y.d.dist_id === b.dataset.open);
-    if (x && await rowDialog(x, um)) { await afterCommit(); refresh(); }
+    if (x && await rowDialog(x, um)) { await afterCommit(); refresh(view); }
   }));
 }
 
@@ -223,7 +223,7 @@ export async function renderDistNew(view, { shell, params }) {
     busy(btn, true);
     const r = await writeOnline('dist.issue', { item_id: it.item_id, dist_date: date || today(), note: readField(form, 'note') || '', rows });
     busy(btn, false);
-    if (r.ok) { await afterCommit(); toast(bi('dist.issued_ok', { N: rows.length }), 'ok'); navigate('/dist?item=' + encodeURIComponent(it.item_id) + '&f=ACTIVE', { replace: true }); return; }
+    if (r.ok) { await afterCommit(); toast(bi('dist.issued_ok', { N: rows.length }), 'ok'); navigate('/dist?item=' + encodeURIComponent(it.item_id) + '&f=ACTIVE', { replace: true, from: view }); return; }
     if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
     writeFail(r);
   });

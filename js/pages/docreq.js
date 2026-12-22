@@ -184,7 +184,7 @@ export async function renderRequestNew(view, { shell, query }) {
       busy(btn, true);
       const r = await writeOnline('docreq.save', p, { expected_version: 0 });
       busy(btn, false);
-      if (r.ok) { await afterCommit(); toast(bi('dr.sent_ok', { C: esc((r.data && r.data.record && r.data.record.code) || '') }), 'ok'); navigate('/request/' + encodeURIComponent(p.request_id), { replace: true }); return; }
+      if (r.ok) { await afterCommit(); toast(bi('dr.sent_ok', { C: esc((r.data && r.data.record && r.data.record.code) || '') }), 'ok'); navigate('/request/' + encodeURIComponent(p.request_id), { replace: true, from: view }); return; }
       if (r.code === 'VALIDATION_ERROR') { showErrors(form, r.errors); return; }
       writeFail(r);
     });
@@ -269,7 +269,7 @@ export async function renderRequest(view, ctx) {
     ${await can('report.run') ? `<a class="small rp-link" href="#/reports?kind=DOCREQ&req=${encodeURIComponent(r.request_id)}">${ICON.print} ${bi('dr.print')} ›</a>` : ''}
     ${!online && acts.length ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
-  const again = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); refresh(view); };
   const exp = () => r.record_version;
   const on = (id, fn) => { const b = $('#' + id, view); if (b) b.addEventListener('click', async () => { busy(b, true); try { await fn(); } finally { busy(b, false); } }); };
   on('dr-approve', async () => {

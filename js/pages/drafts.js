@@ -114,7 +114,7 @@ export async function renderConflict(view, { shell, params }) {
     const ok = await dialog({ title: bi('btn.use_server'), body: `<p>${bi('conflict.use_server_confirm')}</p>`, actions: [{ label: bi('btn.cancel'), value: false }, { label: bi('btn.use_server'), kind: 'primary', value: true }] });
     if (!ok) return;
     await deleteQueued(op.operation_id);
-    navigate('/account/drafts', { replace: true });
+    navigate('/account/drafts', { replace: true, from: view });
   });
   $('#cf-edit', view).addEventListener('click', async () => {
     const ver = op.conflict && (op.conflict.server_version ?? op.conflict.record_version);
@@ -122,6 +122,6 @@ export async function renderConflict(view, { shell, params }) {
     await rebaseQueued(op.operation_id, ver);
     toast(bi('conflict.rebased'), 'ok');
     await syncNow({ quiet: true });
-    navigate('/account/drafts', { replace: true });
+    navigate('/account/drafts', { replace: true, from: view });
   });
 }

@@ -2,12 +2,12 @@
 // – chưa tới hạn · trống không tính), nộp hồ sơ (chụp nhiều trang hoặc chọn tệp, theo kỳ hoặc khoảng ngày, làm được khi mất mạng:
 // record.submit rồi doc.upload vào hàng chờ, có mạng tự gửi), chi tiết hồ sơ, trả lại hồ sơ nộp sai (trưởng bộ phận / Thư ký ISO, PIN).
 // Tình trạng tính trên máy (js/periods.js, giống record.status của máy chủ) từ dữ liệu đã đồng bộ + hồ sơ đang chờ gửi.
-import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes } from '../core.js';
+import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, resMsg } from '../core.js';
 import { ICON, toast, dialog, $, setViewHtml, wireSearch, freshFilters, listChunk, wireMore } from '../ui.js';
 import { isWide } from '../shell.js';
 import { byId, recs, items, depts, users, userName, today, seesAll, myDepts, itemHay, foldVi, canSeeRecords, canSubmitRecord, canReturnRecord,
   canRecordFiles, recordCheck, periodTypeOf, recordsOf, recordStatusMap, invalidateRecordStatus, invalidate, recordsOn, evidenceOf, roleLevel } from '../data.js';
-import { enqueue, queueItems } from '../sync.js';
+import { enqueue, enqueueAll, queueItems, localFail } from '../sync.js';
 import { navigate, refresh } from '../router.js';
 import { app, syncNow, afterCommit, updateSyncStatus } from '../app.js';
 import { dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, busy } from '../form.js';
@@ -452,21 +452,20 @@ export async function renderRecordNew(view, ctx) {
     busy(save, true);
     try {
       const id = uuid();
-      await enqueue('record.submit', { record_id: id, item_id: it.item_id, period_from: c.from, period_to: c.to, record_date: type === 'EVENT' ? c.from : '', pages: pages.length, note },
-        { entity_type: 'RECORD', entity_id: id, expected_version: 0 });
-      let n = 0;
+      const ops = [{ action: 'record.submit', payload: { record_id: id, item_id: it.item_id, period_from: c.from, period_to: c.to, record_date: type === 'EVENT' ? c.from : '', pages: pages.length, note }, entity_type: 'RECORD', entity_id: id }];
       for (const p of pages) {
-        n++;
-        await enqueue('doc.upload', { document_id: uuid(), entity_type: 'RECORD', entity_id: id, kind: p.kind, mime_type: p.mime, file_name: p.name, content_b64: await blobToB64(p.blob), page_no: n },
-          { entity_type: 'DOCUMENT', entity_id: '', parent_id: id, expected_version: 0 });
+        let b64;
+        try { b64 = await blobToB64(p.blob); } catch (e) { toast(bi('file.unreadable', { F: esc(p.name || '') }), 'err'); return; }
+        ops.push({ action: 'doc.upload', payload: { document_id: uuid(), entity_type: 'RECORD', entity_id: id, kind: p.kind, mime_type: p.mime, file_name: p.name, content_b64: b64, page_no: ops.length }, entity_type: 'DOCUMENT', parent_id: id });
       }
+      try { await enqueueAll(ops); } catch (e) { toast(esc(resMsg(localFail(e))), 'err'); return; }
       pages.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
       invalidate();
       invalidateRecordStatus();
       await updateSyncStatus();
       const online = navigator.onLine && !app.offline;
       toast(bi(online ? 'rec.saved_sending' : 'rec.saved_queued'), 'ok');
-      navigate('/record/' + encodeURIComponent(id), { replace: true });
+      navigate('/record/' + encodeURIComponent(id), { replace: true, from: view });
       if (online) {
         const r = await syncNow({ quiet: true });
         if (r && r.ok) refreshIfShowing(id);
@@ -559,8 +558,7 @@ export async function renderRecord(view, ctx) {
     await afterCommit();
     invalidateRecordStatus();
     toast(bi('rec.returned_ok'), 'ok');
-    if (ctx.isCurrent && !ctx.isCurrent()) return;
-    refresh();
+    refresh(view);
   });
   const add = $('#rd-add', view);
   if (add) add.addEventListener('change', async (e) => {
@@ -587,13 +585,12 @@ export async function renderRecord(view, ctx) {
           { entity_type: 'DOCUMENT', entity_id: '', parent_id: r.record_id, expected_version: 0 });
         added++;
       }
-    } finally { busy(lab, false); }
+    } catch (err) { toast(esc(resMsg(localFail(err))), 'err'); } finally { busy(lab, false); }
     if (!added) return;
     await updateSyncStatus();
     toast(bi('rec.added'), 'ok');
     if (navigator.onLine && !app.offline) await syncNow({ quiet: true });
-    if (ctx.isCurrent && !ctx.isCurrent()) return;
-    refresh();
+    refresh(view);
   });
 }
 

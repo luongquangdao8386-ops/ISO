@@ -380,3 +380,70 @@ test('S5b phiên bản app tối thiểu so cả phần -dX.Y', () => {
   assert.notEqual(at('1.0.0-d4.5'), 'CLIENT_UPDATE_REQUIRED');
   assert.notEqual(at('1.0.0-d4.10'), 'CLIENT_UPDATE_REQUIRED');
 });
+
+/* ---------------- S6: đổi quyền xem kéo theo bản ghi con ---------------- */
+
+/** Máy giả: tải đầu rồi áp sync.changes như app */
+function device(c) {
+  const m = new Map(); let cur = null, tok = null;
+  const boot = () => {
+    m.clear(); cur = null; tok = null;
+    do {
+      const d = ok(c.call('sync.bootstrap', tok ? { page_token: tok, sync_cursor: cur } : {})).data;
+      cur = d.sync_cursor; tok = d.next_page_token;
+      for (const [t, l] of Object.entries(d.records)) l.forEach((x) => m.set(t + ':' + x[KEY[t]], x));
+    } while (tok);
+  };
+  const pull = () => {
+    for (;;) {
+      const d = ok(c.call('sync.changes', { cursor: cur })).data;
+      d.changes.forEach((x) => (x.op === 'UPSERT' ? m.set(x.entity_type + ':' + x.entity_id, x.data) : m.delete(x.entity_type + ':' + x.entity_id)));
+      cur = d.next_cursor; if (!d.has_more) return;
+    }
+  };
+  boot();
+  return { has: (t, id) => { pull(); return m.has(t + ':' + id); }, keys: () => { pull(); return [...m.keys()].sort(); }, boot };
+}
+const KEY = { DEPT: 'dept_code', GROUP: 'group_key', ITEM: 'item_id', CLAUSE: 'clause_id', VERSION: 'version_id', RECORD: 'record_id', EVIDENCE: 'evidence_id', DOCREQ: 'request_id', DIST: 'dist_id',
+  TPL: 'tpl_id', CAPA: 'capa_id', CAPA_ACT: 'action_id', NCR: 'ncr_id', AUD_PROG: 'program_id', AUDIT: 'audit_id', AUD_CHK: 'check_id', AUD_FND: 'finding_id', MREVIEW: 'review_id' };
+
+test('S6a biểu chuyển bộ phận: máy của bộ phận mới nhận cả hồ sơ cũ, máy bộ phận cũ bỏ hẳn hồ sơ', () => {
+  const s = setup();
+  const it = s.env.rows('Items').find((x) => x.status === 'ISSUED' && x.where === 'MANUAL' && x.kind === 'FORM' && x.dept_code !== 'ISO');
+  const other = it.dept_code === 'SX' ? 'CL' : 'SX';
+  const cu = userClient(s.env, 'CU2', 2, '583941', { depts: it.dept_code });
+  const moi = userClient(s.env, 'MOI2', 2, '583942', { depts: other });
+  const rid = uuid();
+  ok(s.nv.write('record.submit', s.recPayload(rid, { item_id: it.item_id })));
+  const a = device(cu), b = device(moi);
+  assert.equal(a.has('RECORD', rid), true); assert.equal(b.has('RECORD', rid), false);
+  const edit = (dept) => { const cur = s.row('Items', 'item_id', it.item_id); return s.pin().write('item.edit', { item_id: it.item_id, dept_code: dept, group_key: '', reason: 'Chuyển bộ phận' }, { expected_version: cur.record_version }); };
+  ok(edit(other));
+  assert.equal(b.has('ITEM', it.item_id), true);
+  assert.equal(b.has('RECORD', rid), true, 'bộ phận mới không thấy hồ sơ cũ');
+  assert.equal(a.has('ITEM', it.item_id), false);
+  assert.equal(a.has('RECORD', rid), false, 'bộ phận cũ còn giữ hồ sơ trên máy');
+});
+
+test('S6b giao hành động cho người bộ phận khác, đợt đánh giá đổi bộ phận: nhận đủ hành động, câu hỏi có từ trước', () => {
+  const s = setup();
+  const sx = userClient(s.env, 'SX2', 2, '583943', { depts: 'SX' });
+  const d = device(sx), uid = s.env.rows('Users').find((u) => u.employee_code === 'SX2').user_id;
+  const cid = uuid(), a1 = uuid(), a2 = uuid();
+  ok(s.nv.write('capa.save', s.capaPayload(cid)));
+  ok(s.nv.write('capa.action.save', { action_id: a1, capa_id: cid, content_vi: 'Thay lọc gió', due_date: '2026-11-20' }));
+  assert.equal(d.has('CAPA', cid), false);
+  ok(s.nv.write('capa.action.save', { action_id: a2, capa_id: cid, content_vi: 'Vệ sinh két', due_date: '2026-11-20', owner_user_id: uid }));
+  assert.equal(d.has('CAPA', cid), true); assert.equal(d.has('CAPA_ACT', a2), true);
+  assert.equal(d.has('CAPA_ACT', a1), true, 'thiếu hành động có từ trước');
+  const { aid } = withAudit(s), q = uuid();
+  ok(s.tk.write('iaudit.check.add', { audit_id: aid, lines: [{ check_id: q, clause_id: '', question_vi: 'Câu 1' }] }));
+  assert.equal(d.has('AUD_CHK', q), false);
+  const dept = (x) => ok(s.tk.write('iaudit.save', { audit_id: aid, dept_code: x }, { expected_version: s.row('Audits', 'audit_id', aid).record_version }));
+  dept('SX');
+  assert.equal(d.has('AUDIT', aid), true);
+  assert.equal(d.has('AUD_CHK', q), true, 'đợt chuyển sang bộ phận mình mà không thấy câu hỏi');
+  dept('CĐ');
+  assert.equal(d.has('AUDIT', aid), false);
+  assert.equal(d.has('AUD_CHK', q), false, 'đợt chuyển đi vẫn giữ câu hỏi');
+});

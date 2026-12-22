@@ -4,6 +4,10 @@ let onRoute = null;
 let depth = 0;
 let lastHash = null, lastAt = 0;
 let navKind = 'push';
+let onLeave = null;
+
+/** Gọi khi sắp sang màn khác (đổi địa chỉ); trả true thì thôi không vẽ (trang sắp tải lại) */
+export function setLeaveHook(fn) { onLeave = fn; }
 
 /** Gọi màn hiện tại; popstate và hashchange cùng bắn khi lùi lịch sử → chỉ vẽ một lần */
 function fire(force, kind = 'push') {
@@ -11,6 +15,7 @@ function fire(force, kind = 'push') {
   const h = location.hash || '#/';
   const t = Date.now();
   if (!force && h === lastHash && t - lastAt < 300) return;
+  if (h !== lastHash && onLeave && onLeave()) return;
   lastHash = h; lastAt = t;
   navKind = kind;
   onRoute();
@@ -50,8 +55,12 @@ export function match(path) {
   return null;
 }
 
-/** Đi tới màn khác trong app */
-export function navigate(path, { replace = false } = {}) {
+/**
+ * Đi tới màn khác trong app. from: khung màn đang chờ máy chủ lưu — người dùng đã sang màn khác trong lúc chờ thì thôi, không kéo họ về
+ * (d4.9: máy chủ chậm 2–5 giây, sang màn khác gõ tiếp thì bị đưa về hồ sơ vừa lưu, mất chữ đang gõ).
+ */
+export function navigate(path, { replace = false, from = null } = {}) {
+  if (from && !from.isConnected) return;
   const target = '#' + path;
   if (location.hash === target) { fire(true); return; }
   if (replace) {
@@ -97,5 +106,8 @@ export function startRouter(fn) {
 
 export function stopRouter() { onRoute = null; }
 
-/** Vẽ lại màn hiện tại (sau đồng bộ, đổi bố cục) */
-export function refresh() { fire(true, 'refresh'); }
+/** Vẽ lại màn hiện tại (sau đồng bộ, đổi bố cục). from: khung màn đã gọi — người dùng đã sang màn khác thì thôi, không vẽ lại màn họ đang gõ (d4.9) */
+export function refresh(from = null) {
+  if (from && !from.isConnected) return;
+  fire(true, 'refresh');
+}

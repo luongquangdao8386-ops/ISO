@@ -207,13 +207,13 @@ export async function renderTemplates(view, ctx) {
   const wire = () => {
     wireSearch(view, '#tpl-q', (v) => { state.q = v; }, draw);
     wireTplButtons(view);
-    $$('[data-del]', view).forEach((b) => b.addEventListener('click', () => delTpl(b.dataset.del)));
-    $$('[data-edit]', view).forEach((b) => b.addEventListener('click', () => editTpl(b.dataset.edit)));
+    $$('[data-del]', view).forEach((b) => b.addEventListener('click', () => delTpl(b.dataset.del, view)));
+    $$('[data-edit]', view).forEach((b) => b.addEventListener('click', () => editTpl(b.dataset.edit, view)));
   };
   draw();
 }
 
-async function delTpl(id) {
+async function delTpl(id, view) {
   const t = (await recs('TPL')).find((x) => x.tpl_id === id);
   if (!t) return;
   if (!navigator.onLine) { toast(bi('sync.need_network'), 'err'); return; }
@@ -228,10 +228,10 @@ async function delTpl(id) {
   if (!r.ok) { writeFail(r); return; }
   await afterCommit();
   toast(bi(r.data && r.data.restored ? 'tpl.deleted_restored' : 'tpl.deleted'), 'ok');
-  refresh();
+  refresh(view);
 }
 
-async function editTpl(id) {
+async function editTpl(id, view) {
   const t = (await recs('TPL')).find((x) => x.tpl_id === id);
   if (!t) return;
   const v = await dialog({
@@ -247,7 +247,7 @@ async function editTpl(id) {
   if (!r.ok) { writeFail(r); return; }
   await afterCommit();
   toast(bi('tpl.saved'), 'ok');
-  refresh();
+  refresh(view);
 }
 
 /* ---------------- Tải tệp mẫu lên (Thư ký ISO, cấp 4) ---------------- */

@@ -164,7 +164,7 @@ export async function renderVersionNew(view, { shell, params, query }) {
     let r = await writeOnline('version.save', p, { expected_version: 0 });
     if (!r.ok) { done(); if (r.code === 'VALIDATION_ERROR') showErrors(form, r.errors); else writeFail(r); return; }
     let rv = r.record_version;
-    const goDetail = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); navigate('/version/' + encodeURIComponent(p.version_id), { replace: true }); };
+    const goDetail = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); navigate('/version/' + encodeURIComponent(p.version_id), { replace: true, from: view }); };
     toast(bi('ver.uploading'), '');
     r = await uploadVersionFile(p.version_id, 'PDF', pdf);
     if (!r.ok) { done(); writeFail(r); await goDetail(''); return; }
@@ -253,7 +253,7 @@ export async function renderVersion(view, ctx) {
     ${!online && (acts.length || editable) ? `<p class="muted small">${bi('sync.need_network')}</p>` : ''}
   </div>`;
   wireDocButtons(view);
-  const again = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); if (ctx.isCurrent && !ctx.isCurrent()) return; refresh(); };
+  const again = async (msgKey) => { await afterCommit(); if (msgKey) toast(bi(msgKey), 'ok'); refresh(view); };
   const exp = () => v.record_version;
   // Tải tệp lên ngay khi chọn
   view.querySelectorAll('input[data-up]').forEach((inp) => inp.addEventListener('change', async () => {

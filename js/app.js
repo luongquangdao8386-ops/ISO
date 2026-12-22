@@ -95,7 +95,8 @@ async function runSync() {
   const r = await pullChanges();
   if (r.code === 'SYSTEM_MAINTENANCE') { await setMaintenance(true); return { ...r, committed: f.committed }; }
   invalidate();
-  app.offline = false;
+  const wasOff = app.offline;
+  if (r.code !== 'NETWORK_ERROR') app.offline = false; // máy chủ đã trả lời
   if (r.ok && app.maintenance) { app.maintenance = false; toast(bi('sys.maintenance_over'), 'ok'); }
   await updateSyncStatus();
   if (!r.ok) {
@@ -103,7 +104,7 @@ async function runSync() {
     return { ...r, committed: f.committed };
   }
   syncBg(); // ảnh nền riêng (Quản trị → Ảnh nền) đổi thì tải ở nền
-  return { ok: true, committed: f.committed, applied: r.applied || 0 };
+  return { ok: true, committed: f.committed, applied: r.applied || (wasOff ? 1 : 0) }; // vừa nối lại: vẽ lại màn xem (nút cần mạng sáng lên)
 }
 
 /** Máy chủ đang bảo trì: app chỉ xem dữ liệu trên máy; mỗi phút hỏi lại */
@@ -279,7 +280,7 @@ window.addEventListener('resize', () => {
 
 // Màn xem (trang chủ, danh mục, chi tiết biểu, hồ sơ, tài khoản) vẽ lại sau khi tự gửi nháp xong.
 // Không vẽ lại màn nhập (sửa biểu, Excel), khi đang mở hộp thoại hoặc đang gõ.
-const VIEW_PAGE = /^\/(menu|catalog|coverage|item\/[^/]+|versions|records|record\/(?!new)[^/]+|requests|request\/(?!new)[^/]+|dist|templates|ready|capa|capa\/(?!new)[^/]+|ncr|ncr\/(?!new)[^/]+|account(\/drafts)?)?$/; // không có /links (đang nhập link, mã)
+const VIEW_PAGE = /^\/(menu|catalog|coverage|item\/(?!new)[^/]+|versions|records|record\/(?!new)[^/]+|requests|request\/(?!new)[^/]+|dist|templates|ready|capa|capa\/(?!new)[^/]+|ncr|ncr\/(?!new)[^/]+|audits|audit\/(?!new)[^/]+|mreview|mreview\/(?!new)[^/]+|account(\/drafts)?)?$/; // không có /links (đang nhập link, mã)
 export function refreshAfterSend(r) {
   if (!app.shell) return;
   const path = currentPath();
@@ -301,7 +302,8 @@ window.addEventListener('offline', () => { updateSyncStatus(); if (app.shell && 
 let lastReturnSync = 0;
 async function syncOnReturn() {
   if (app.maintenance) return recheckMaintenance();
-  if (!app.shell || app.offline || !navigator.onLine || document.visibilityState !== 'visible') return;
+  // Mở bằng PIN lúc máy chủ chậm (app.offline) mà điện thoại vẫn có mạng: cứ hỏi lại máy chủ, trước d4.9 không bao giờ tự nối lại
+  if (!app.shell || !navigator.onLine || document.visibilityState !== 'visible') return;
   const last = Date.parse((await getMeta('last_sync')) || '') || 0;
   if (Date.now() - Math.max(last, lastReturnSync) < 60000) return;
   lastReturnSync = Date.now();
@@ -309,3 +311,20 @@ async function syncOnReturn() {
 }
 document.addEventListener('visibilitychange', syncOnReturn);
 window.addEventListener('focus', syncOnReturn);
+
+/**
+ * Còn mục chờ gửi mà app vẫn đang mở (sóng chập chờn, máy chủ bận): tự gửi lại mỗi phút, lỗi tiếp thì giãn dần tới 15 phút (d4.9;
+ * trước đây phải thoát ra vào lại hoặc bấm Đồng bộ). Không chạy khi đang gõ.
+ */
+let retryWait = 1, retryLeft = 1;
+export async function retryQueued() {
+  if (!app.shell || app.maintenance || syncing || !navigator.onLine || document.visibilityState !== 'visible') return;
+  if (!(await hasMineQueued())) { retryWait = retryLeft = 1; return; }
+  if (--retryLeft > 0) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { retryLeft = 1; return; }
+  refreshAfterSend(await syncNow({ quiet: true }));
+  retryWait = (await hasMineQueued()) ? Math.min(15, retryWait * 2) : 1;
+  retryLeft = retryWait;
+}
+setInterval(retryQueued, 60000);

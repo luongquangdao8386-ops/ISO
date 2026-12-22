@@ -5,7 +5,7 @@ import { bootstrap, pullChanges, getMeta, queueItems, exportBackup, deleteQueued
 import { shareFileNow } from './media.js';
 import { renderLogin, renderChangePin, renderUnlock, renderBoot, toast, dialog, $, reloadFreshHtml, wireReloadFresh } from './ui.js';
 import { app, enterApp, syncNow } from './app.js';
-import { stopRouter } from './router.js';
+import { stopRouter, setLeaveHook } from './router.js';
 import { invalidate } from './data.js';
 import { applyBg } from './bg.js';
 
@@ -21,14 +21,22 @@ document.addEventListener('securitypolicyviolation', (e) => {
   window.__isoCsp.push({ directive: e.violatedDirective, blocked: e.blockedURI, at: isoNowVN() });
 });
 
+/** Sắp sang màn khác hoặc vừa vào app: hết gõ dở; có bản mới đang đợi thì tải lại, trả true */
+let screenDone = () => false;
 if ('serviceWorker' in navigator) {
-  // Bản mới của app được kích hoạt → tải lại một lần để không chạy lẫn mã cũ và mới (nháp ở IndexedDB giữ nguyên)
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
+  // Bản mới của app được kích hoạt → tải lại một lần để không chạy lẫn mã cũ và mới (nháp ở IndexedDB giữ nguyên).
+  // Lần mở đầu tiên trên máy: lượt nhận quyền đầu là của chính bản đang chạy (bỏ qua), các lượt sau là bản mới thật (d4.9: trước đây cũng
+  // bỏ qua → app mở lần đầu rồi để đó chạy lõi cũ với các màn của bản mới).
+  // Đang gõ dở (nhiều mẫu không giữ nháp, hộp thoại…): đợi sang màn khác mới tải lại, không làm mất chữ đang gõ.
+  let hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false, typing = false, waiting = false;
+  const reloadNew = () => { if (!reloaded) { reloaded = true; location.reload(); } return true; };
+  for (const t of ['input', 'change']) document.addEventListener(t, () => { typing = true; }, true);
+  screenDone = () => { typing = false; return waiting ? reloadNew() : false; };
+  setLeaveHook(screenDone);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloaded) return;
-    reloaded = true;
-    location.reload();
+    if (!hadController) { hadController = true; return; }
+    if (typing) waiting = true; else reloadNew();
   });
   navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => { /* tab riêng tư có thể chặn */ });
 }
@@ -68,7 +76,19 @@ async function renderDraftsOnly() {
   $('#dr-login', root).addEventListener('click', () => showLogin());
 }
 
+/** Người vào app gần nhất trong lần mở trang này */
+let appUser = null;
+
+/** Người khác đăng nhập trong cùng trang: các màn còn nhớ dữ liệu của người trước (bộ lọc, tệp đã tải, lô Excel…) → tải lại trang (d4.9) */
+function switchedUser() {
+  if (!appUser || !session.user || session.user.user_id === appUser) return false;
+  location.reload();
+  return true;
+}
+
 async function goApp(offline = false, maintenance = false) {
+  if (screenDone()) return;
+  appUser = session.user ? session.user.user_id : null;
   const target = takeTarget();
   if (target) history.replaceState(null, '', target);
   await enterApp(root, { offline, maintenance });
@@ -123,19 +143,38 @@ function showLogin(reason) {
   renderLogin(root, {
     reason,
     onLoggedIn: async (_r, { status } = {}) => {
+      if (switchedUser()) return; // dữ liệu tải ở lần mở lại trang
       const b = await bootstrap({ onPage: (n) => status && status(n > 1 ? 'auth.loading_page' : 'auth.loading_data', { N: n }), page1: _r && _r.data && _r.data.bootstrap });
       if (!b.ok) toast(esc(resMsg(b)), 'err');
       await goApp(false);
+      flushPendingLogout().catch(() => {});
     },
     onMustChange: (tempPin) => {
       renderChangePin(root, {
         tempPin, forced: true,
-        onDone: async () => { toast(bi('sync.committed'), 'ok'); await bootstrap(); goApp(false); },
+        onDone: async () => {
+          toast(bi('sync.committed'), 'ok');
+          if (switchedUser()) return;
+          const b = await bootstrap();
+          if (!b.ok) toast(esc(resMsg(b)), 'err');
+          goApp(false);
+        },
         onCancel: async () => { await logout(); showLogin(); },
         onSessionError: async () => { await handleRevoked(); showLogin(bi('auth.temp_pin_stale')); }
       });
     }
   });
+}
+
+/**
+ * Máy chủ báo bản đang chạy cũ hơn Phiên bản app tối thiểu (Trạng thái hệ thống): hỏi ngay trang có bản mới không — có thì Service Worker mới
+ * lên thay và trang tự tải lại (controllerchange ở trên), nháp và việc chờ gửi ở IndexedDB giữ nguyên. App mở suốt ngày nên không tự hỏi.
+ */
+let askedNewAt = 0;
+async function askNewVersion() {
+  if (!('serviceWorker' in navigator) || (askedNewAt && Date.now() - askedNewAt < 60000)) return;
+  askedNewAt = Date.now();
+  try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) { /* lần sau hỏi lại */ }
 }
 
 /** Xử lý lỗi phiên/epoch chung. Trả true nếu đã chuyển màn */
@@ -149,7 +188,7 @@ async function handleSessionError(r) {
   if (r.code === 'AUTH_REQUIRED' || r.code === 'SESSION_EXPIRED') { showLogin(bi('btn.relogin')); return true; }
   if (r.code === 'DATASET_RESET') { await handleRevoked(); showLogin(bi('sync.dataset_reset')); return true; }
   if (r.code === 'MUST_CHANGE_PIN') {
-    renderChangePin(root, { forced: true, onDone: async () => { await bootstrap(); goApp(false); }, onCancel: async () => { await logout(); showLogin(); },
+    renderChangePin(root, { forced: true, onDone: async () => { const b = await bootstrap(); if (!b.ok) toast(esc(resMsg(b)), 'err'); goApp(false); }, onCancel: async () => { await logout(); showLogin(); },
       onSessionError: async () => { await handleRevoked(); showLogin(bi('auth.temp_pin_stale')); } });
     return true;
   }
@@ -164,14 +203,16 @@ app.onChangePin = () => {
   leaveApp();
   renderChangePin(root, {
     forced: false,
-    onDone: async () => { toast(bi('auth.others_relogin'), 'ok'); await pullChanges(); goApp(false); },
-    onCancel: () => { history.replaceState(null, '', '#/account'); goApp(false); }
+    onDone: async () => { toast(bi('auth.others_relogin'), 'ok'); const p = await pullChanges(); if (!p.ok && !p.handled) toast(esc(resMsg(p)), 'err'); goApp(false); },
+    onCancel: () => { history.replaceState(null, '', '#/account'); goApp(false); },
+    onSessionError: handleSessionError
   });
 };
 
 // Lỗi phiên từ bất kỳ request nào khi đang ở trong app
 let handlingAuth = false;
 import('./core.js').then(({ onApiEvent }) => onApiEvent(async (r) => {
+  if (r.code === 'CLIENT_UPDATE_REQUIRED') askNewVersion();
   if (!app.shell || handlingAuth) return;
   if (['AUTH_REQUIRED', 'SESSION_EXPIRED', 'DATASET_RESET', 'MUST_CHANGE_PIN'].includes(r.code) && r.request && r.request.action !== 'auth.login') {
     handlingAuth = true;
@@ -241,9 +282,9 @@ async function start() {
   if (r.ok) bindServer(); // máy chủ đang dùng đã nhận phiên trên máy
   if (r.code === 'SYSTEM_MAINTENANCE') return tryOffline(true);
   bootUi.step(2);
-  flushPendingLogout();
+  flushPendingLogout().catch(() => {});
   const onPage = (n) => bootUi.page(n);
-  if (cur0 === null || cur0 === undefined) await bootstrap({ onPage }); else await pullChanges({ first: r, onPage });
+  if (cur0 === null || cur0 === undefined) { const b = await bootstrap({ onPage }); if (!b.ok) toast(esc(resMsg(b)), 'err'); } else await pullChanges({ first: { ...r, since: cursor0 }, onPage });
   bootUi.step(3);
   await goApp(false); // enterApp tự gửi nháp của người này ở nền
 }

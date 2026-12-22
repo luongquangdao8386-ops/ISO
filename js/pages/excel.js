@@ -195,6 +195,6 @@ export async function renderBatch(view, { shell, params }) {
     const ok = await dialog({ title: bi('imp.cancel'), body: `<p>${bi('imp.cancel_confirm')}</p>`, actions: [{ label: bi('btn.close'), value: false }, { label: bi('imp.cancel'), kind: 'danger', value: true }] });
     if (!ok) return;
     const res = await writeOnline('import.cancel', { import_batch_id: params.id });
-    if (res.ok) { toast(bi('imp.cancelled'), 'ok'); navigate('/excel', { replace: true }); } else writeFail(res);
+    if (res.ok) { toast(bi('imp.cancelled'), 'ok'); navigate('/excel', { replace: true, from: view }); } else writeFail(res);
   });
 }
