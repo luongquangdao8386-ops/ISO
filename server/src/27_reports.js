@@ -320,7 +320,7 @@ function reportRecords_(ctx, f, today) {
   var startSet = String(setting_('records_start_date') || '');
   var srcs = evidenceSources_();
   var recsBy = {}, evBy = {};
-  if (sheetExists_('Records')) readRows_('Records').forEach(function (r) { if (!r.archived_at && r.status === 'SUBMITTED') (recsBy[r.item_id] = recsBy[r.item_id] || []).push(r); });
+  if (sheetExists_('Records')) readCols_('Records', RECORD_STATUS_COLS_).forEach(function (r) { if (!r.archived_at && r.status === 'SUBMITTED') (recsBy[r.item_id] = recsBy[r.item_id] || []).push(r); });
   if (sheetExists_('Evidence')) readRows_('Evidence').forEach(function (e) { if (!e.archived_at && Number(e.count) > 0) (evBy[e.item_id] = evBy[e.item_id] || []).push(e); });
   var notCounted = { NOT_ISSUED: 0, NA: 0, FROM_APP: 0, NO_START: 0 };
   var rows = [];

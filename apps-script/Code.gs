@@ -1041,6 +1041,10 @@ function tableCache_(names, st) {
   };
 }
 
+/** Bảng nhiều dòng hơn số này: JSON của bảng quá cỡ đệm (hồ sơ ~450 ký tự/dòng) → đọc theo cột cần thay vì cả bảng */
+var BIG_ROWS_ = 2500;
+function bigTable_(name) { return sh_(name).getLastRow() - 1 > BIG_ROWS_; }
+
 /** Đọc các dòng từ dòng `fromRow` tới cuối (đọc phần đuôi, vd AuthAttempts) */
 function readTail_(name, maxRows) {
   var sheet = sh_(name);
@@ -1279,17 +1283,21 @@ function readRowsByNums_(name, nums) {
   });
   var sheet = sh_(name);
   var out = [];
+  // Quá nhiều khối rời: gộp các khối gần nhau (giữ 19 khoảng trống lớn nhất) để còn tối đa 20 lượt đọc mà không đọc cả đoạn giữa (d4.15)
+  var want = null;
   if (blocks.length > 20) {
-    var lo = sorted[0], hi = sorted[sorted.length - 1];
-    var want = {};
+    var cuts = {};
+    blocks.map(function (b, i) { return { i: i, gap: i ? b.start - blocks[i - 1].end : 0 }; }).sort(function (x, y) { return y.gap - x.gap; })
+      .slice(0, 19).forEach(function (g) { cuts[g.i] = true; });
+    var merged = [];
+    blocks.forEach(function (b, i) { if (!i || cuts[i]) merged.push({ start: b.start, end: b.end }); else merged[merged.length - 1].end = b.end; });
+    blocks = merged;
+    want = {};
     sorted.forEach(function (n) { want[n] = true; });
-    var vals = sheet.getRange(lo, 1, hi - lo + 1, h.cols.length).getValues();
-    vals.forEach(function (r, i) { if (want[lo + i]) out.push(rowToObj_(name, h, r, lo + i)); });
-    return out;
   }
   blocks.forEach(function (b) {
     var vals = sheet.getRange(b.start, 1, b.end - b.start + 1, h.cols.length).getValues();
-    vals.forEach(function (r, i) { out.push(rowToObj_(name, h, r, b.start + i)); });
+    vals.forEach(function (r, i) { if (!want || want[b.start + i]) out.push(rowToObj_(name, h, r, b.start + i)); });
   });
   return out;
 }
@@ -1358,6 +1366,18 @@ function readCols_(name, cols) {
     out.push(o);
   }
   return out;
+}
+
+/**
+ * Đọc trọn các dòng thỏa `pred` (đọc vài cột trước, rồi chỉ đọc các dòng cần). Bảng bị viết lại đúng giữa hai lần đọc (dòng dời chỗ) → đọc
+ * lại cả bảng.
+ */
+function readRowsWhere_(name, cols, pred) {
+  var key = sheetSchema_(name).key;
+  var want = readCols_(name, cols).filter(pred);
+  var rows = readRowsByNums_(name, want.map(function (r) { return r.__row; }));
+  var same = rows.length === want.length && rows.every(function (r, i) { return r[key] === want[i][key]; });
+  return same ? rows : readRows_(name).filter(pred);
 }
 
 // ===== 04_i18n.js =====
@@ -4553,7 +4573,11 @@ function syncChanges_(ctx) {
     var ups = ent.parent ? syncParentRevs_(ctx, st, tc, aux, ent.parent, cursor, head) : null;
     var upKey = ups ? sheetSchema_(ent.parent).key : '';
     if (!ups && !moved(ent.sheet)) return;
-    tc.rows(ent.sheet).forEach(function (r) {
+    // Bảng lớn (hồ sơ): không đọc lại cả bảng ở mỗi máy sau mỗi hồ sơ mới, chỉ đọc các dòng đã đổi (d4.15)
+    var rows = !bigTable_(ent.sheet) ? tc.rows(ent.sheet) : readRowsWhere_(ent.sheet, ups ? ['sync_revision', upKey] : ['sync_revision'], function (r) {
+      return Number(r.sync_revision || 0) > cursor || !!(ups && ups[r[upKey]] > cursor);
+    });
+    rows.forEach(function (r) {
       // Mốc dòng lớn hơn mốc chung: thao tác khác đang ghi dở (ghi dòng trước, nâng mốc sau) → lần sau lấy trọn
       var rr = Number(r.sync_revision || 0);
       if (rr > head) return;
@@ -6177,6 +6201,8 @@ function recordReturn_(ctx) {
 
 /* ---------------- record.status (máy chủ tính, bộ đệm 5 phút) ---------------- */
 
+/** Cột đủ để tính tình trạng (bảng lớn chỉ đọc các cột này) */
+var RECORD_STATUS_COLS_ = ['item_id', 'status', 'period_from', 'period_to', 'record_date', 'archived_at'];
 var CELL_FROM_CODE_ = { O: 'OK', L: 'LATE', D: 'DUE', N: 'NA' };
 
 /**
@@ -6202,7 +6228,7 @@ function recordStatusAll_() {
   var tc = tableCache_(['Items'].concat(hasRec ? ['Records'] : [], hasEv ? ['Evidence'] : []), st);
   var byItem = {}, evByItem = {};
   if (hasRec) {
-    tc.rows('Records').forEach(function (r) {
+    (bigTable_('Records') ? readCols_('Records', RECORD_STATUS_COLS_) : tc.rows('Records')).forEach(function (r) {
       if (r.archived_at || r.status !== 'SUBMITTED') return;
       (byItem[r.item_id] = byItem[r.item_id] || []).push(r);
     });
@@ -7919,6 +7945,8 @@ function runBackgroundJobs() {
   try { restoreFiles_(120000); } catch (e) { log_('restoreFiles_: ' + (e && e.message)); }
   // Thao tác đứt giữa chừng mà điện thoại không gửi lại (d4.9)
   try { var stale = resumeStaleOps_(); if (stale) log_('resumeStaleOps_: ghi nốt ' + stale + ' thao tác dở.'); } catch (e) { log_('resumeStaleOps_: ' + (e && e.message)); }
+  // Dọn nhật ký đăng nhập, phiên, thao tác đã xong quá hạn (d4.15, tối đa một lần mỗi ngày)
+  try { cleanupOld_(false); } catch (e) { log_('cleanupOld_: ' + (e && e.message)); }
   if (!mtEnabled_()) { recordTriggerRun_('runBackgroundJobs', t0); return; }
   var done = 0;
   Object.keys(MT_SHEETS_).forEach(function (sheet) {
@@ -8417,10 +8445,12 @@ function projectAudit_(ctx, a, dir) {
 function auditOwn_(ctx) {
   var uid = ctx.user.user_id;
   var dir = userDirectory_();
-  var logs = findAll_('AuditLogs', 'user_id', uid).sort(function (a, b) { return String(b.occurred_at).localeCompare(String(a.occurred_at)); })
-    .slice(0, 200).map(function (a) { return projectAudit_(ctx, a, dir); });
-  var ops = findAll_('Operations', 'user_id', uid).sort(function (a, b) { return String(b.received_at).localeCompare(String(a.received_at)); })
-    .slice(0, 100).map(function (o) {
+  // Nhật ký ghi nối đuôi theo thời gian: chỉ đọc các dòng cuối của người này, không đọc mọi dòng từ trước tới nay (d4.15)
+  var lastOf = function (name, n) { return readRowsByNums_(name, findRowNums_(name, 'user_id', uid).slice(-n)); };
+  var logs = lastOf('AuditLogs', 200).sort(function (a, b) { return String(b.occurred_at).localeCompare(String(a.occurred_at)); })
+    .map(function (a) { return projectAudit_(ctx, a, dir); });
+  var ops = lastOf('Operations', 100).sort(function (a, b) { return String(b.received_at).localeCompare(String(a.received_at)); })
+    .map(function (o) {
       return { operation_id: o.operation_id, action: o.action, entity_type: o.entity_type, entity_id: o.entity_id, state: o.state, result_code: o.result_code, received_at: o.received_at, committed_at: o.committed_at };
     });
   return { items: logs, operations: ops };
@@ -8464,6 +8494,8 @@ function auditDeptFilter_(ctx) {
   };
 }
 
+var AUDIT_CHUNK_ = 1000;
+
 /** audit.view {entity_id?, user_id?, action?, from?, to?, limit?}: Trưởng bộ phận, Quản trị (Trưởng bộ phận không xem thao tác quản trị; người có bộ phận
  *  phụ trách chỉ xem việc của hồ sơ mình thấy) */
 function auditView_(ctx) {
@@ -8474,19 +8506,25 @@ function auditView_(ctx) {
   var from = p.from && isDateStr_(p.from) ? p.from : '', to = p.to && isDateStr_(p.to) ? p.to : '';
   var visible = auditDeptFilter_(ctx);
   var items = [];
-  var rows = readRows_('AuditLogs');
-  for (var i = rows.length - 1; i >= 0 && items.length < limit; i--) {
-    var a = rows[i];
-    var act = String(a.action || '');
-    if (lvl < 4 && ADMIN_ACTION_PREFIX_.some(function (x) { return act.indexOf(x) === 0; })) continue;
-    if (p.entity_id && a.entity_id !== p.entity_id) continue;
-    if (p.user_id && a.user_id !== p.user_id) continue;
-    if (p.action && act.indexOf(p.action) !== 0) continue;
-    var day = String(a.occurred_at).slice(0, 10);
-    if (from && day < from) continue;
-    if (to && day > to) continue;
-    if (visible && !visible(a)) continue;
-    items.push(projectAudit_(ctx, a, dir));
+  // Đọc từ cuối bảng lên theo từng khúc (nhật ký chỉ thêm vào cuối): đủ số dòng hoặc qua ngày "từ" thì dừng, không đọc cả bảng (d4.15)
+  var sheet = sh_('AuditLogs'), last = sheet.getLastRow(), h = hdr_('AuditLogs');
+  for (var end = last, older = false; end >= 2 && items.length < limit && !older; end -= AUDIT_CHUNK_) {
+    var start = Math.max(2, end - AUDIT_CHUNK_ + 1);
+    var vals = sheet.getRange(start, 1, end - start + 1, h.cols.length).getValues();
+    for (var i = vals.length - 1; i >= 0 && items.length < limit; i--) {
+      if (vals[i][0] === '' || vals[i][0] === null) continue;
+      var a = rowToObj_('AuditLogs', h, vals[i], start + i);
+      var day = String(a.occurred_at).slice(0, 10);
+      if (from && day < from) { older = true; break; }
+      var act = String(a.action || '');
+      if (lvl < 4 && ADMIN_ACTION_PREFIX_.some(function (x) { return act.indexOf(x) === 0; })) continue;
+      if (p.entity_id && a.entity_id !== p.entity_id) continue;
+      if (p.user_id && a.user_id !== p.user_id) continue;
+      if (p.action && act.indexOf(p.action) !== 0) continue;
+      if (to && day > to) continue;
+      if (visible && !visible(a)) continue;
+      items.push(projectAudit_(ctx, a, dir));
+    }
   }
   items.sort(function (x, y) { return String(y.occurred_at).localeCompare(String(x.occurred_at)); });
   return { items: items, more: items.length >= limit };
@@ -8690,7 +8728,7 @@ function healthRows_() {
   if (sheetExists_('Records')) {
     var inR = {};
     items.forEach(function (it) { inR[it.item_id] = true; });
-    var rs = readRows_('Records').filter(function (r) { return !r.archived_at && inR[r.item_id]; });
+    var rs = readCols_('Records', ['item_id', 'status', 'pages', 'files_json', 'archived_at']).filter(function (r) { return !r.archived_at && inR[r.item_id]; });
     var rcnt = function (x) { return rs.filter(function (r) { return r.status === x; }).length; };
     var all = recordStatusAll_();
     var inIds = {};
@@ -9402,7 +9440,7 @@ function reportRecords_(ctx, f, today) {
   var startSet = String(setting_('records_start_date') || '');
   var srcs = evidenceSources_();
   var recsBy = {}, evBy = {};
-  if (sheetExists_('Records')) readRows_('Records').forEach(function (r) { if (!r.archived_at && r.status === 'SUBMITTED') (recsBy[r.item_id] = recsBy[r.item_id] || []).push(r); });
+  if (sheetExists_('Records')) readCols_('Records', RECORD_STATUS_COLS_).forEach(function (r) { if (!r.archived_at && r.status === 'SUBMITTED') (recsBy[r.item_id] = recsBy[r.item_id] || []).push(r); });
   if (sheetExists_('Evidence')) readRows_('Evidence').forEach(function (e) { if (!e.archived_at && Number(e.count) > 0) (evBy[e.item_id] = evBy[e.item_id] || []).push(e); });
   var notCounted = { NOT_ISSUED: 0, NA: 0, FROM_APP: 0, NO_START: 0 };
   var rows = [];
@@ -15784,9 +15822,9 @@ function resetPlan_(mode) {
   var counts = {};
   RESET_WIPE_ALWAYS_.concat(keepCat ? [] : RESET_WIPE_CATALOG_).forEach(function (n) {
     if (n === 'Operations' || !sheetExists_(n)) return;
-    counts[n] = readRows_(n).filter(function (r) { return !r.archived_at; }).length;
+    counts[n] = readCols_(n, ['archived_at']).filter(function (r) { return !r.archived_at; }).length;
   });
-  var docs = readRows_('Documents').filter(function (d) { return !(keepCat && d.entity_type === 'TPL'); });
+  var docs = readCols_('Documents', ['entity_type']).filter(function (d) { return !(keepCat && d.entity_type === 'TPL'); });
   counts.Documents = docs.length;
   var out = { mode: mode, counts: counts };
   if (keepCat) {
@@ -16187,6 +16225,60 @@ function seedStdClauses_() {
   });
   if (writes.length) systemWrite_(writes);
   return done;
+}
+
+// ===== 40_cleanup.js =====
+/* 40_cleanup (d4.15, lấy từ Checksheet): dọn dữ liệu kỹ thuật cũ để bảng tính không phình mãi (chạy trong runBackgroundJobs, tối đa 1 lần/ngày).
+ * - Sessions: phiên đã hết hạn hoặc bị thu hồi quá 30 ngày (phiên còn hiệu lực không đụng).
+ * - AuthAttempts: lần đăng nhập cũ hơn auth_attempts_retention_days (Cấu hình, mặc định 90 ngày).
+ * - Operations: thao tác đã ghi xong (COMMITTED) quá 90 ngày — chỉ dùng để chống ghi trùng khi app gửi lại; thao tác chưa xong giữ nguyên.
+ * Trước d4.15 cài đặt "Số ngày giữ nhật ký đăng nhập" có mà không ai dọn: các bảng này lớn mãi, đăng nhập và Sao lưu chậm dần.
+ * Không xóa AuditLogs (nhật ký thao tác là hồ sơ) và không xóa dữ liệu nghiệp vụ. Xóa dưới khóa ghi, mỗi bảng tối đa CLEANUP_MAX_ROWS_ dòng/lần. */
+
+var CLEANUP_SESSION_DAYS_ = 30;
+var CLEANUP_OPS_DAYS_ = 90;
+var CLEANUP_MAX_ROWS_ = 20000;
+var CLEANUP_EVERY_MS_ = 20 * 3600000;
+
+/** Dọn; force = chạy ngay (bỏ qua mốc 1 lần/ngày). Trả số dòng đã xóa mỗi bảng hoặc null khi chưa tới lượt */
+function cleanupOld_(force) {
+  var nowMs = now_().getTime();
+  var day = 86400000;
+  var ms = function (v) { var t = parseTime_(v); return t ? t.getTime() : 0; };
+  var ids = function (name, cols, pred) {
+    var key = sheetSchema_(name).key;
+    return readCols_(name, cols).filter(pred).slice(0, CLEANUP_MAX_ROWS_).map(function (r) { return r[key]; });
+  };
+  return withWriteLock_(function () {
+    var st = readState_();
+    var last = ms(stateGet_(st, 'last_cleanup_at', ''));
+    if (!force && last && nowMs - last < CLEANUP_EVERY_MS_) return null;
+    var sCut = nowMs - CLEANUP_SESSION_DAYS_ * day;
+    var aCut = nowMs - Math.max(7, Number(setting_('auth_attempts_retention_days') || 90)) * day;
+    var oCut = nowMs - CLEANUP_OPS_DAYS_ * day;
+    var out = {
+      sessions: deleteWhere_('Sessions', 'session_id', ids('Sessions', ['expires_at', 'revoked_at'], function (r) {
+        var e = ms(r.expires_at), v = ms(r.revoked_at);
+        return (v && v < sCut) || (e && e < sCut);
+      })),
+      auth_attempts: deleteWhere_('AuthAttempts', 'attempt_id', ids('AuthAttempts', ['occurred_at'], function (r) {
+        var t = ms(r.occurred_at);
+        return t && t < aCut;
+      })),
+      operations: deleteWhere_('Operations', 'operation_id', ids('Operations', ['state', 'received_at'], function (r) {
+        var t = ms(r.received_at);
+        return r.state === 'COMMITTED' && t && t < oCut;
+      }))
+    };
+    stateWrite_(st, { last_cleanup_at: ['DATETIME', isoVN_(now_())], last_cleanup_counts: ['STRING', JSON.stringify(out)] }, SYSTEM_USER);
+    return out;
+  });
+}
+
+/** Chạy tay từ trình soạn: dọn ngay và in số dòng đã xóa */
+function adminCleanupNow() {
+  dbReset_();
+  log_('Đã dọn dữ liệu cũ: ' + JSON.stringify(cleanupOld_(true)));
 }
 
 // ===== i18n/labels.json =====

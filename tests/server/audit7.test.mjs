@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, makeClient, uuid, APP_VERSION, OWNER_CODE, OWNER_PIN } from '../helpers.mjs';
 import { world } from '../world.mjs';
+import { bigWorld, sheetCost } from '../big.mjs';
 
 const ok = (r) => { assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600)); return r; };
 const errCode = (r) => (r.errors && r.errors[0] ? r.errors[0].code : r.code);
@@ -318,4 +319,115 @@ test('R1 xóa sạch đứt giữa chừng ở bất kỳ bước ghi nào: hế
     assert.equal(l.Documents, env.rows('Documents').filter((d) => d.entity_type === 'TPL').length, tag);
     assert.deepEqual(ids.filter((x) => !file(env, x).trashed), [], tag + ': tệp của dữ liệu đã xóa còn nằm lại trên Drive');
   }
+});
+
+/* ---------------- Tốc độ khi nhiều dữ liệu, dọn nhật ký kỹ thuật ---------------- */
+
+const BIG = { Items: 60, Records: 4000, Evidence: 1200, Documents: 4000, AuditLogs: 9000, Operations: 6000, Sessions: 400, AuthAttempts: 900 };
+
+test('P1 nhật ký thao tác, nhật ký của tôi: đọc từ cuối bảng lên, không đọc cả bảng; kết quả y như đọc hết', () => {
+  const w = bigWorld(1, BIG), { env, c } = w, own = c[OWNER_CODE];
+  env.g.dbReset_();
+  const all = env.rows('AuditLogs');
+  const newest = (list) => list.slice().sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)));
+  let x = sheetCost(env, () => own.call('audit.view', { limit: 200 }));
+  assert.equal(ok(x.r).data.items.length, 200);
+  assert.ok(x.cells < 60000, `xem 200 dòng mới nhất đọc ${x.cells} ô`);
+  const at = newest(all)[199].occurred_at;
+  assert.ok(x.r.data.items.every((i) => i.occurred_at >= at), 'đúng 200 dòng mới nhất');
+  // Lọc theo ngày, thao tác, người: đủ dòng như lọc trên cả bảng
+  const from = all[all.length - 1500].occurred_at.slice(0, 10), to = all[all.length - 300].occurred_at.slice(0, 10);
+  const want = all.filter((a) => a.action.startsWith('capa.') && a.occurred_at.slice(0, 10) >= from && a.occurred_at.slice(0, 10) <= to).length;
+  x = sheetCost(env, () => own.call('audit.view', { limit: 500, action: 'capa.', from, to }));
+  assert.ok(want > 5 && want < 500);
+  assert.equal(ok(x.r).data.items.length, want);
+  assert.ok(x.cells < 90000, `lọc theo ngày đọc ${x.cells} ô`);
+  // Nhật ký của tôi
+  const uid = w.uid(OWNER_CODE);
+  const mine = newest(env.rows('AuditLogs').filter((a) => a.user_id === uid));
+  assert.ok(mine.length > 400, 'người này có ' + mine.length + ' dòng');
+  x = sheetCost(env, () => own.call('audit.own', {}));
+  assert.deepEqual(ok(x.r).data.items.map((i) => i.occurred_at), mine.slice(0, 200).map((i) => i.occurred_at));
+  assert.equal(x.r.data.operations.length, 100);
+  assert.ok(x.cells < 45000, `nhật ký của tôi đọc ${x.cells} ô`);
+});
+
+test('P2 bảng hồ sơ lớn: sau một hồ sơ mới, mỗi máy đồng bộ không phải đọc lại cả bảng; người bộ phận vẫn nhận đủ khi biểu đổi quyền xem', () => {
+  const w = bigWorld(1, BIG), { env, c, id } = w;
+  const cur = (cl) => ok(cl.call('sync.changes', { cursor: 1e9 })).data && Number(env.g.readState_().map.sync_revision);
+  let from = cur(c.SX3);
+  const it = w.item('BM-SX-02-01');
+  const rid = uuid();
+  ok(c.SX2.write('record.submit', { record_id: rid, item_id: it.item_id, period_from: '2026-11-08', period_to: '2026-11-08', pages: 0, note: 'giấy' }));
+  for (const who of [OWNER_CODE, 'SX3', 'KD1']) {
+    const x = sheetCost(env, () => c[who].call('sync.changes', { cursor: from }));
+    const got = ok(x.r).data.changes.filter((h) => h.entity_type === 'RECORD');
+    assert.deepEqual(got.map((h) => [h.entity_id, h.op]), [[rid, who === 'KD1' ? 'TOMBSTONE' : 'UPSERT']], who);
+    assert.ok(x.cells < 25000, `${who}: đọc ${x.cells} ô`);
+  }
+  // Biểu chuyển sang bộ phận khác: người bộ phận cũ nhận lệnh bỏ mọi hồ sơ của biểu, người bộ phận mới nhận đủ
+  from = Number(env.g.readState_().map.sync_revision);
+  const all = env.rows('Records').filter((r) => r.item_id === it.item_id && !r.archived_at).map((r) => r.record_id).sort();
+  const big = env.rows('Items').filter((i) => i.dept_code === 'SX' && i.item_id !== it.item_id).find((i) => env.rows('Records').filter((r) => r.item_id === i.item_id).length > 20);
+  const ofBig = env.rows('Records').filter((r) => r.item_id === big.item_id && !r.archived_at).map((r) => r.record_id).sort();
+  assert.ok(all.length && ofBig.length > 20);
+  env.g.withWriteLock_(() => env.g.systemWrite_([{ sheet: 'Items', mode: 'update', partial: true, row: { item_id: big.item_id, dept_code: 'KD' } }], { action: 'admin.test', entity_type: 'ITEM' }));
+  env.g.dbReset_();
+  const ops = (who) => {
+    const out = [];
+    let cu = from, more = true;
+    while (more) { const r = ok(c[who].call('sync.changes', { cursor: cu })).data; out.push(...r.changes); cu = r.next_cursor; more = r.has_more; }
+    return out.filter((h) => h.entity_type === 'RECORD');
+  };
+  const sx = ops('SX3');
+  assert.deepEqual(sx.map((h) => h.entity_id).sort(), ofBig);
+  assert.ok(sx.every((h) => h.op === 'TOMBSTONE'));
+  void id;
+});
+
+test('P3 trạng thái hệ thống, màn Xóa sạch: chỉ đọc cột cần, số liệu đúng', () => {
+  const w = bigWorld(1, BIG), { env, c } = w, own = c[OWNER_CODE];
+  env.cache._map.clear();
+  let x = sheetCost(env, () => own.call('system.status', {}));
+  const rec = ok(x.r).data.checks.find((k) => k.key === 'records').value;
+  const live = env.rows('Records').filter((r) => !r.archived_at);
+  const lack = live.filter((r) => r.status === 'SUBMITTED' && (r.files_json || []).length < Number(r.pages || 0)).length;
+  assert.match(rec, new RegExp(`^Đã nộp ${live.filter((r) => r.status === 'SUBMITTED').length} · Bị trả lại ${live.filter((r) => r.status === 'RETURNED').length} · .*Chưa đủ tệp ${lack}$`));
+  assert.ok((x.by.Records || 0) < 80000, 'Records ' + x.by.Records);
+  x = sheetCost(env, () => own.call('system.reset.info', {}));
+  const p = ok(x.r).data.plans;
+  assert.equal(p.KEEP_CATALOG.counts.Records, live.length);
+  const docs = env.rows('Documents');
+  assert.equal(p.ALL.counts.Documents, docs.length);
+  assert.equal(p.KEEP_CATALOG.counts.Documents, docs.filter((d) => d.entity_type !== 'TPL').length);
+  assert.ok(x.cells < 90000, 'đọc ' + x.cells + ' ô');
+});
+
+test('P4 nhật ký kỹ thuật được dọn như cài đặt "Số ngày giữ nhật ký đăng nhập" đã hứa: đăng nhập, phiên, thao tác đã xong quá hạn; nhật ký thao tác, thao tác dở, phiên đang dùng không đụng; bảng kín tới dòng cuối vẫn dọn được', () => {
+  const w = bigWorld(1, BIG), { env, c } = w;
+  const day = 86400000, nowMs = env.clock.Date.now();
+  const older = (v, d) => v && Date.parse(v) < nowMs - d * day;
+  env.g.withWriteLock_(() => { const o = env.rows('Operations')[0]; delete o.__row; env.g.insertRows_('Operations', [{ ...o, operation_id: uuid(), state: 'FAILED' }]); });
+  const logs = env.rows('AuditLogs').map((a) => a.audit_id);
+  assert.ok(env.rows('AuthAttempts').some((a) => older(a.occurred_at, 90)));
+  ['AuthAttempts', 'Sessions', 'Operations'].forEach((n) => { env.g.dbReset_(); const s = env.g.sh_(n); s._maxRows = s.getLastRow(); });
+  env.g.dbReset_();
+  env.g.runBackgroundJobs();
+  env.g.dbReset_();
+  assert.equal(env.rows('AuthAttempts').filter((a) => older(a.occurred_at, 90)).length, 0);
+  assert.ok(env.rows('AuthAttempts').length > 0, 'còn 90 ngày gần nhất');
+  assert.equal(env.rows('Sessions').filter((s) => older(s.revoked_at, 30) || older(s.expires_at, 30)).length, 0);
+  assert.equal(env.rows('Operations').filter((o) => o.state === 'COMMITTED' && older(o.received_at, 90)).length, 0);
+  assert.equal(env.rows('Operations').filter((o) => o.state === 'FAILED').length, 1);
+  const now = new Set(env.rows('AuditLogs').map((a) => a.audit_id));
+  assert.ok(logs.every((x) => now.has(x)), 'nhật ký thao tác là hồ sơ, không dọn');
+  for (const who of [OWNER_CODE, 'SX2', 'KD1']) ok(c[who].call('sync.changes', { cursor: 0, limit: 1 }));
+  const it = w.item('BM-SX-02-01');
+  ok(c.SX2.write('record.submit', { record_id: uuid(), item_id: it.item_id, period_from: '2026-11-08', period_to: '2026-11-08', pages: 0, note: 'giấy' }));
+  // Một lần mỗi ngày
+  const real = env.g.deleteWhere_; let n = 0;
+  env.g.deleteWhere_ = (...a) => { n++; return real(...a); };
+  env.clock.offset += 3 * 3600000; env.g.runBackgroundJobs();
+  assert.equal(n, 0);
+  env.g.deleteWhere_ = real;
 });

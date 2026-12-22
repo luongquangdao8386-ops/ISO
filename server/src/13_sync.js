@@ -189,7 +189,11 @@ function syncChanges_(ctx) {
     var ups = ent.parent ? syncParentRevs_(ctx, st, tc, aux, ent.parent, cursor, head) : null;
     var upKey = ups ? sheetSchema_(ent.parent).key : '';
     if (!ups && !moved(ent.sheet)) return;
-    tc.rows(ent.sheet).forEach(function (r) {
+    // Bảng lớn (hồ sơ): không đọc lại cả bảng ở mỗi máy sau mỗi hồ sơ mới, chỉ đọc các dòng đã đổi (d4.15)
+    var rows = !bigTable_(ent.sheet) ? tc.rows(ent.sheet) : readRowsWhere_(ent.sheet, ups ? ['sync_revision', upKey] : ['sync_revision'], function (r) {
+      return Number(r.sync_revision || 0) > cursor || !!(ups && ups[r[upKey]] > cursor);
+    });
+    rows.forEach(function (r) {
       // Mốc dòng lớn hơn mốc chung: thao tác khác đang ghi dở (ghi dòng trước, nâng mốc sau) → lần sau lấy trọn
       var rr = Number(r.sync_revision || 0);
       if (rr > head) return;

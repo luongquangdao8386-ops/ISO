@@ -17,10 +17,12 @@ function projectAudit_(ctx, a, dir) {
 function auditOwn_(ctx) {
   var uid = ctx.user.user_id;
   var dir = userDirectory_();
-  var logs = findAll_('AuditLogs', 'user_id', uid).sort(function (a, b) { return String(b.occurred_at).localeCompare(String(a.occurred_at)); })
-    .slice(0, 200).map(function (a) { return projectAudit_(ctx, a, dir); });
-  var ops = findAll_('Operations', 'user_id', uid).sort(function (a, b) { return String(b.received_at).localeCompare(String(a.received_at)); })
-    .slice(0, 100).map(function (o) {
+  // Nhật ký ghi nối đuôi theo thời gian: chỉ đọc các dòng cuối của người này, không đọc mọi dòng từ trước tới nay (d4.15)
+  var lastOf = function (name, n) { return readRowsByNums_(name, findRowNums_(name, 'user_id', uid).slice(-n)); };
+  var logs = lastOf('AuditLogs', 200).sort(function (a, b) { return String(b.occurred_at).localeCompare(String(a.occurred_at)); })
+    .map(function (a) { return projectAudit_(ctx, a, dir); });
+  var ops = lastOf('Operations', 100).sort(function (a, b) { return String(b.received_at).localeCompare(String(a.received_at)); })
+    .map(function (o) {
       return { operation_id: o.operation_id, action: o.action, entity_type: o.entity_type, entity_id: o.entity_id, state: o.state, result_code: o.result_code, received_at: o.received_at, committed_at: o.committed_at };
     });
   return { items: logs, operations: ops };
@@ -64,6 +66,8 @@ function auditDeptFilter_(ctx) {
   };
 }
 
+var AUDIT_CHUNK_ = 1000;
+
 /** audit.view {entity_id?, user_id?, action?, from?, to?, limit?}: Trưởng bộ phận, Quản trị (Trưởng bộ phận không xem thao tác quản trị; người có bộ phận
  *  phụ trách chỉ xem việc của hồ sơ mình thấy) */
 function auditView_(ctx) {
@@ -74,19 +78,25 @@ function auditView_(ctx) {
   var from = p.from && isDateStr_(p.from) ? p.from : '', to = p.to && isDateStr_(p.to) ? p.to : '';
   var visible = auditDeptFilter_(ctx);
   var items = [];
-  var rows = readRows_('AuditLogs');
-  for (var i = rows.length - 1; i >= 0 && items.length < limit; i--) {
-    var a = rows[i];
-    var act = String(a.action || '');
-    if (lvl < 4 && ADMIN_ACTION_PREFIX_.some(function (x) { return act.indexOf(x) === 0; })) continue;
-    if (p.entity_id && a.entity_id !== p.entity_id) continue;
-    if (p.user_id && a.user_id !== p.user_id) continue;
-    if (p.action && act.indexOf(p.action) !== 0) continue;
-    var day = String(a.occurred_at).slice(0, 10);
-    if (from && day < from) continue;
-    if (to && day > to) continue;
-    if (visible && !visible(a)) continue;
-    items.push(projectAudit_(ctx, a, dir));
+  // Đọc từ cuối bảng lên theo từng khúc (nhật ký chỉ thêm vào cuối): đủ số dòng hoặc qua ngày "từ" thì dừng, không đọc cả bảng (d4.15)
+  var sheet = sh_('AuditLogs'), last = sheet.getLastRow(), h = hdr_('AuditLogs');
+  for (var end = last, older = false; end >= 2 && items.length < limit && !older; end -= AUDIT_CHUNK_) {
+    var start = Math.max(2, end - AUDIT_CHUNK_ + 1);
+    var vals = sheet.getRange(start, 1, end - start + 1, h.cols.length).getValues();
+    for (var i = vals.length - 1; i >= 0 && items.length < limit; i--) {
+      if (vals[i][0] === '' || vals[i][0] === null) continue;
+      var a = rowToObj_('AuditLogs', h, vals[i], start + i);
+      var day = String(a.occurred_at).slice(0, 10);
+      if (from && day < from) { older = true; break; }
+      var act = String(a.action || '');
+      if (lvl < 4 && ADMIN_ACTION_PREFIX_.some(function (x) { return act.indexOf(x) === 0; })) continue;
+      if (p.entity_id && a.entity_id !== p.entity_id) continue;
+      if (p.user_id && a.user_id !== p.user_id) continue;
+      if (p.action && act.indexOf(p.action) !== 0) continue;
+      if (to && day > to) continue;
+      if (visible && !visible(a)) continue;
+      items.push(projectAudit_(ctx, a, dir));
+    }
   }
   items.sort(function (x, y) { return String(y.occurred_at).localeCompare(String(x.occurred_at)); });
   return { items: items, more: items.length >= limit };
@@ -290,7 +300,7 @@ function healthRows_() {
   if (sheetExists_('Records')) {
     var inR = {};
     items.forEach(function (it) { inR[it.item_id] = true; });
-    var rs = readRows_('Records').filter(function (r) { return !r.archived_at && inR[r.item_id]; });
+    var rs = readCols_('Records', ['item_id', 'status', 'pages', 'files_json', 'archived_at']).filter(function (r) { return !r.archived_at && inR[r.item_id]; });
     var rcnt = function (x) { return rs.filter(function (r) { return r.status === x; }).length; };
     var all = recordStatusAll_();
     var inIds = {};

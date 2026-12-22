@@ -127,6 +127,8 @@ function runBackgroundJobs() {
   try { restoreFiles_(120000); } catch (e) { log_('restoreFiles_: ' + (e && e.message)); }
   // Thao tác đứt giữa chừng mà điện thoại không gửi lại (d4.9)
   try { var stale = resumeStaleOps_(); if (stale) log_('resumeStaleOps_: ghi nốt ' + stale + ' thao tác dở.'); } catch (e) { log_('resumeStaleOps_: ' + (e && e.message)); }
+  // Dọn nhật ký đăng nhập, phiên, thao tác đã xong quá hạn (d4.15, tối đa một lần mỗi ngày)
+  try { cleanupOld_(false); } catch (e) { log_('cleanupOld_: ' + (e && e.message)); }
   if (!mtEnabled_()) { recordTriggerRun_('runBackgroundJobs', t0); return; }
   var done = 0;
   Object.keys(MT_SHEETS_).forEach(function (sheet) {

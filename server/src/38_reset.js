@@ -44,9 +44,9 @@ function resetPlan_(mode) {
   var counts = {};
   RESET_WIPE_ALWAYS_.concat(keepCat ? [] : RESET_WIPE_CATALOG_).forEach(function (n) {
     if (n === 'Operations' || !sheetExists_(n)) return;
-    counts[n] = readRows_(n).filter(function (r) { return !r.archived_at; }).length;
+    counts[n] = readCols_(n, ['archived_at']).filter(function (r) { return !r.archived_at; }).length;
   });
-  var docs = readRows_('Documents').filter(function (d) { return !(keepCat && d.entity_type === 'TPL'); });
+  var docs = readCols_('Documents', ['entity_type']).filter(function (d) { return !(keepCat && d.entity_type === 'TPL'); });
   counts.Documents = docs.length;
   var out = { mode: mode, counts: counts };
   if (keepCat) {

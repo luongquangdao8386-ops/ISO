@@ -146,6 +146,10 @@ function tableCache_(names, st) {
   };
 }
 
+/** Bảng nhiều dòng hơn số này: JSON của bảng quá cỡ đệm (hồ sơ ~450 ký tự/dòng) → đọc theo cột cần thay vì cả bảng */
+var BIG_ROWS_ = 2500;
+function bigTable_(name) { return sh_(name).getLastRow() - 1 > BIG_ROWS_; }
+
 /** Đọc các dòng từ dòng `fromRow` tới cuối (đọc phần đuôi, vd AuthAttempts) */
 function readTail_(name, maxRows) {
   var sheet = sh_(name);
@@ -384,17 +388,21 @@ function readRowsByNums_(name, nums) {
   });
   var sheet = sh_(name);
   var out = [];
+  // Quá nhiều khối rời: gộp các khối gần nhau (giữ 19 khoảng trống lớn nhất) để còn tối đa 20 lượt đọc mà không đọc cả đoạn giữa (d4.15)
+  var want = null;
   if (blocks.length > 20) {
-    var lo = sorted[0], hi = sorted[sorted.length - 1];
-    var want = {};
+    var cuts = {};
+    blocks.map(function (b, i) { return { i: i, gap: i ? b.start - blocks[i - 1].end : 0 }; }).sort(function (x, y) { return y.gap - x.gap; })
+      .slice(0, 19).forEach(function (g) { cuts[g.i] = true; });
+    var merged = [];
+    blocks.forEach(function (b, i) { if (!i || cuts[i]) merged.push({ start: b.start, end: b.end }); else merged[merged.length - 1].end = b.end; });
+    blocks = merged;
+    want = {};
     sorted.forEach(function (n) { want[n] = true; });
-    var vals = sheet.getRange(lo, 1, hi - lo + 1, h.cols.length).getValues();
-    vals.forEach(function (r, i) { if (want[lo + i]) out.push(rowToObj_(name, h, r, lo + i)); });
-    return out;
   }
   blocks.forEach(function (b) {
     var vals = sheet.getRange(b.start, 1, b.end - b.start + 1, h.cols.length).getValues();
-    vals.forEach(function (r, i) { out.push(rowToObj_(name, h, r, b.start + i)); });
+    vals.forEach(function (r, i) { if (!want || want[b.start + i]) out.push(rowToObj_(name, h, r, b.start + i)); });
   });
   return out;
 }
@@ -463,4 +471,16 @@ function readCols_(name, cols) {
     out.push(o);
   }
   return out;
+}
+
+/**
+ * Đọc trọn các dòng thỏa `pred` (đọc vài cột trước, rồi chỉ đọc các dòng cần). Bảng bị viết lại đúng giữa hai lần đọc (dòng dời chỗ) → đọc
+ * lại cả bảng.
+ */
+function readRowsWhere_(name, cols, pred) {
+  var key = sheetSchema_(name).key;
+  var want = readCols_(name, cols).filter(pred);
+  var rows = readRowsByNums_(name, want.map(function (r) { return r.__row; }));
+  var same = rows.length === want.length && rows.every(function (r, i) { return r[key] === want[i][key]; });
+  return same ? rows : readRows_(name).filter(pred);
 }

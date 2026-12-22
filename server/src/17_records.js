@@ -267,6 +267,8 @@ function recordReturn_(ctx) {
 
 /* ---------------- record.status (máy chủ tính, bộ đệm 5 phút) ---------------- */
 
+/** Cột đủ để tính tình trạng (bảng lớn chỉ đọc các cột này) */
+var RECORD_STATUS_COLS_ = ['item_id', 'status', 'period_from', 'period_to', 'record_date', 'archived_at'];
 var CELL_FROM_CODE_ = { O: 'OK', L: 'LATE', D: 'DUE', N: 'NA' };
 
 /**
@@ -292,7 +294,7 @@ function recordStatusAll_() {
   var tc = tableCache_(['Items'].concat(hasRec ? ['Records'] : [], hasEv ? ['Evidence'] : []), st);
   var byItem = {}, evByItem = {};
   if (hasRec) {
-    tc.rows('Records').forEach(function (r) {
+    (bigTable_('Records') ? readCols_('Records', RECORD_STATUS_COLS_) : tc.rows('Records')).forEach(function (r) {
       if (r.archived_at || r.status !== 'SUBMITTED') return;
       (byItem[r.item_id] = byItem[r.item_id] || []).push(r);
     });

@@ -3,7 +3,7 @@
 // hiệu lực ngay; nhật ký thao tác theo bộ phận. Dữ liệu: tests/world.mjs (mọi hồ sơ ở bộ phận Sản xuất).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { world } from '../world.mjs';
+import { world, requests } from '../world.mjs';
 import { freshServer, ownerClient, userClient, makeClient, uuid, fakeJpegB64, fakePngB64, OWNER_CODE, OWNER_PIN } from '../helpers.mjs';
 
 const ok = (r) => { assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600)); return r; };
@@ -14,73 +14,6 @@ const BIZ = ['Items', 'Groups', 'Clauses', 'Depts', 'Versions', 'Records', 'Docu
 const snap = (env) => { env.g.dbReset_(); return BIZ.map((n) => [n, JSON.stringify(env.rows(n).map((r) => { const { last_login_at, failed_attempts, failed_window_started_at, ...x } = r; return x; }))]); };
 const changed = (env, before) => { const now = snap(env); return before.filter(([, j], i) => now[i][1] !== j).map(([n]) => n); };
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(500, 32)]).toString('base64');
-
-/** Yêu cầu hợp lệ của mọi thao tác cần phiên, nhắm vào hồ sơ bộ phận Sản xuất: {thao tác: [payload, extra?]} */
-function requests(w) {
-  const { id, rv, item, env } = w;
-  const ev = (sheet, k, v) => ({ expected_version: rv(sheet, k, v) });
-  const V = (v) => ev('Versions', 'version_id', v), Q = (v) => ev('DocRequests', 'request_id', v), K = (v) => ev('Capas', 'capa_id', v), T = (v) => ev('CapaActions', 'action_id', v);
-  const N = (v) => ev('Ncrs', 'ncr_id', v), A = (v) => ev('Audits', 'audit_id', v), P = (v) => ev('AuditPrograms', 'program_id', v), M = (v) => ev('MgmtReviews', 'review_id', v);
-  const it = item('BM-SX-02-01'), sub = { record_id: uuid(), item_id: it.item_id, period_from: '2026-11-08', period_to: '2026-11-08', pages: 1, note: 'x' };
-  env.g.dbReset_();
-  const photo = env.rows('Documents').find((d) => d.entity_type === 'RECORD' && d.entity_id === id.rec).document_id;
-  const target = w.uid('KD1');
-  const user = [{ user_id: target, role_level: 2, dept_codes: ['KD'], display_name: 'KD1', reason: 'thử' }, ev('Users', 'user_id', target)];
-  return {
-    'account.view': [{}], 'session.listOwn': [{}], 'session.revokeOwn': [{ session_id: uuid() }], 'auth.logoutAll': [{}], 'auth.reauth': [{ pin: '111222' }],
-    'pin.change': [{ current_pin: '111222', new_pin: '837465' }], 'auth.logout': [{}],
-    'sync.bootstrap': [{}], 'sync.changes': [{ cursor: 0 }], 'sync.getOperationStatus': [{ operation_id: uuid() }],
-    'sync.push': [{ op: { action: 'record.submit', payload: { ...sub, record_id: uuid() }, operation_id: uuid(), expected_version: 0 } }],
-    'item.edit': [{ item_id: it.item_id, note: 'sửa' }, ev('Items', 'item_id', it.item_id)],
-    'dept.edit': [{ dept_code: 'SX', name_vi: 'Sản xuất 2', name_zh: '生产', active: true }, ev('Depts', 'dept_code', 'SX')],
-    'import.preview': [{ import_batch_id: uuid(), file_name: 'a.xlsx', source_sha256: 'y', meta: null, part: { index: 0, count: 1 }, rows: [] }],
-    'import.list': [{}], 'import.rows': [{ import_batch_id: id.batch }], 'import.commit': [{ import_batch_id: id.batch }], 'import.cancel': [{ import_batch_id: id.batch }],
-    'i18n.suggest': [{ text: 'máy', from: 'vi' }],
-    'tpl.upload': [{ tpl_id: uuid(), document_id: uuid(), file_name: 'a.pdf', mime_type: 'application/pdf', content_b64: PDF }],
-    'tpl.edit': [{ tpl_id: id.tpl, note: 'sửa' }, ev('TplFiles', 'tpl_id', id.tpl)], 'tpl.delete': [{ tpl_id: id.tpl, reason: 'x' }, ev('TplFiles', 'tpl_id', id.tpl)],
-    'version.save': [{ version_id: id.verReturned, change_summary_vi: 'Đổi' }, V(id.verReturned)], 'version.submit': [{ version_id: id.verReturned }, V(id.verReturned)],
-    'version.approve': [{ version_id: id.verReview }, V(id.verReview)], 'version.return': [{ version_id: id.verReview, reason: 'x' }, V(id.verReview)],
-    'version.issue': [{ version_id: id.verApproved }, V(id.verApproved)], 'version.cancel': [{ version_id: id.verReturned, reason: 'x' }, V(id.verReturned)],
-    'item.setNa': [{ item_id: it.item_id, na: true, reason: 'x' }, ev('Items', 'item_id', it.item_id)], 'item.review': [{ item_id: it.item_id }, ev('Items', 'item_id', it.item_id)],
-    'doc.upload': [{ document_id: uuid(), entity_type: 'RECORD', entity_id: id.rec, kind: 'PHOTO', page_no: 2, mime_type: 'image/jpeg', file_name: 'a.jpg', content_b64: fakeJpegB64() }],
-    'doc.get': [{ document_id: photo }],
-    'record.submit': [sub], 'record.return': [{ record_id: id.rec, reason: 'x' }, ev('Records', 'record_id', id.rec)], 'record.status': [{}],
-    'docreq.save': [{ request_id: id.reqWait, reason_vi: 'Đổi' }, Q(id.reqWait)], 'docreq.approve': [{ request_id: id.reqWait, note: '' }, Q(id.reqWait)],
-    'docreq.reject': [{ request_id: id.reqWait, note: 'x', reason: 'x' }, Q(id.reqWait)], 'docreq.cancel': [{ request_id: id.reqWait }, Q(id.reqWait)],
-    'docreq.done': [{ request_id: id.reqNew, note: 'x' }, Q(id.reqNew)],
-    'dist.issue': [{ item_id: it.item_id, rows: [{ dist_id: uuid(), dept_code: 'SX', holder: 'Tổ in 3', copies: 1 }] }], 'dist.recall': [{ dist_ids: [id.dist[0]] }],
-    'dist.edit': [{ dist_id: id.dist[0], holder: 'Tổ 9' }, ev('Distributions', 'dist_id', id.dist[0])],
-    'report.run': [{ kind: 'CATALOG', filters: { dept: '', scope: 'ALL' } }], 'report.save': [{ report_run_id: uuid(), kind: 'CATALOG', filters: { dept: '', scope: 'ALL' }, format: 'XLSX' }], 'report.list': [{}],
-    'link.info': [{}], 'link.test': [{ source: 'ME', exec_url: 'https://script.google.com/macros/s/x/exec', key: 'k'.repeat(30) }],
-    'link.set': [{ source: 'ME', exec_url: 'https://script.google.com/macros/s/x/exec', key: 'k'.repeat(30) }], 'evidence.sync': [{}],
-    'mail.view': [{}], 'mail.settings.set': [{ email_hour: 8 }], 'mail.recipient.set': [{ user_id: target, email: 'a@example.com' }], 'mail.test': [{ user_id: target }], 'mail.run': [{}], 'mail.resend': [{ notification_id: uuid() }],
-    'capa.save': [{ capa_id: id.capa, title_vi: 'Đổi' }, K(id.capa)], 'capa.action.save': [{ action_id: uuid(), capa_id: id.capa, content_vi: 'Thêm', due_date: '2026-11-20' }],
-    'capa.action.done': [{ action_id: id.act, done_date: '2026-11-12', result_vi: 'Xong' }, T(id.act)], 'capa.action.cancel': [{ action_id: id.act, reason: 'x' }, T(id.act)],
-    'capa.complete': [{ capa_id: id.capa, verify_due: '2026-11-20' }, K(id.capa)], 'capa.verify': [{ capa_id: id.capaVerify, result: 'EFFECTIVE', note_vi: 'Đạt' }, K(id.capaVerify)],
-    'capa.cancel': [{ capa_id: id.capa, reason: 'x' }, K(id.capa)], 'capa.reply': [{ capa_id: id.complaint, reply_date: '2026-11-12', reply_vi: 'Đã trả lời' }, K(id.complaint)],
-    'ncr.save': [{ ncr_id: id.ncrOpen, problem_vi: 'Đổi' }, N(id.ncrOpen)], 'ncr.cancel': [{ ncr_id: id.ncrOpen, reason: 'x' }, N(id.ncrOpen)],
-    'ncr.decide': [{ ncr_id: id.ncrOpen, lines: [{ d: 'REWORK', qty: '1' }], need_capa: 'NO', decision_date: '2026-11-12' }, N(id.ncrOpen)],
-    'ncr.close': [{ ncr_id: id.ncrDecided, done_date: '2026-11-12', result_vi: 'x', recheck: 'PASS' }, N(id.ncrDecided)],
-    'iaudit.program.save': [{ program_id: id.prog27, title_vi: 'Đổi' }, P(id.prog27)], 'iaudit.program.submit': [{ program_id: id.prog27 }, P(id.prog27)],
-    'iaudit.program.approve': [{ program_id: id.prog27 }, P(id.prog27)], 'iaudit.program.return': [{ program_id: id.prog27, reason: 'x' }, P(id.prog27)],
-    'iaudit.program.reopen': [{ program_id: id.prog, reason: 'x' }, P(id.prog)], 'iaudit.program.cancel': [{ program_id: id.prog27, reason: 'x' }, P(id.prog27)],
-    'iaudit.save': [{ audit_id: id.audit, note_vi: 'Đổi' }, A(id.audit)], 'iaudit.cancel': [{ audit_id: id.audit, reason: 'x' }, A(id.audit)],
-    'iaudit.ready': [{ audit_id: id.audit }, A(id.audit)], 'iaudit.start': [{ audit_id: id.audit }, A(id.audit)],
-    'iaudit.check.save': [{ check_id: id.checks[2], question_vi: 'Đổi' }, ev('AuditChecks', 'check_id', id.checks[2])],
-    'iaudit.check.add': [{ audit_id: id.audit, lines: [{ check_id: uuid(), clause_id: '', question_vi: 'Thêm' }] }],
-    'iaudit.check.record': [{ check_id: id.checks[2], result: 'C' }, ev('AuditChecks', 'check_id', id.checks[2])],
-    'iaudit.finding.save': [{ finding_id: id.finding, content_vi: 'Đổi' }, ev('AuditFindings', 'finding_id', id.finding)],
-    'iaudit.report': [{ audit_id: id.audit, summary_vi: 'x' }, A(id.audit)], 'iaudit.close': [{ audit_id: id.auditDone }, A(id.auditDone)],
-    'mreview.save': [{ review_id: id.mrDraft, place_text: 'P2' }, M(id.mrDraft)], 'mreview.hold': [{ review_id: id.mrDraft }, M(id.mrDraft)],
-    'mreview.cancel': [{ review_id: id.mrDraft, reason: 'x' }, M(id.mrDraft)], 'mreview.decision': [{ review_id: id.mrHeld, decision_id: id.decision, state: 'DONE' }, M(id.mrHeld)], 'mreview.stats': [{ review_id: id.mrHeld }],
-    'system.reset.info': [{}], 'system.reset': [{ mode: 'KEEP_CATALOG', confirm: 'XÓA TOÀN BỘ' }],
-    'report.logo.get': [{}], 'report.logo.set': [{ content_b64: fakePngB64(), mime_type: 'image/png' }], 'bg.get': [{ slot: 'login' }], 'bg.set': [{ slot: 'login', remove: true }],
-    'user.pickList': [{}], 'user.view': [{}], 'user.setRole': user, 'user.lock': user, 'user.unlock': user, 'user.resetPin': user, 'user.revokeSessions': user,
-    'user.create': [{ user_id: uuid(), employee_code: 'MOI-9', display_name: 'Mới', role_level: 2, dept_codes: [] }],
-    'audit.own': [{}], 'audit.view': [{ limit: 500 }], 'backup.view': [{}], 'backup.run': [{}], 'backup.mirror.set': [{ email: '' }],
-    'settings.edit': [{ changes: { record_grace_days: 4 } }], 'system.status': [{}], 'sample.seed': [{}]
-  };
-}
 
 test('U1 mọi thao tác × cấp: dưới cấp → FORBIDDEN, thao tác PIN mà chưa nhập lại PIN không chạy, không phiên → AUTH_REQUIRED; không dòng nào đổi', () => {
   const w = world();
