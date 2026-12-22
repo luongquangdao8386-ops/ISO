@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { reviewHooks } from './review-hooks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -208,9 +209,14 @@ class MockSheet {
     return this;
   }
   insertColumnsAfter(after, n) { this._maxCols += n; return this; }
-  deleteRows(start, n) { this._rows.splice(start - 1, n); this._maxRows -= n; return this; }
+  /** Như Sheets thật: không xóa được hết mọi dòng dưới các dòng cố định */
+  deleteRows(start, n) {
+    if (n < 1 || start < 1 || start + n - 1 > this._maxRows) throw new Error('Those rows are out of bounds.');
+    if (this._maxRows - n <= (this._frozen || 0)) throw new Error('Sorry, it is not possible to delete all non-frozen rows.');
+    this._rows.splice(start - 1, n); this._maxRows -= n; return this;
+  }
   deleteRow(r) { return this.deleteRows(r, 1); }
-  setFrozenRows() { return this; }
+  setFrozenRows(n) { this._frozen = n; return this; }
   _fmtAt(r, c) {
     const segs = this._fmt[c] || [];
     for (let k = segs.length - 1; k >= 0; k--) if (r >= segs[k][0] && r <= segs[k][1]) return segs[k][2];
@@ -264,7 +270,7 @@ class MockSpreadsheet {
     c._sheets = this._sheets.map((sh) => {
       const n = new MockSheet(c, sh._name);
       n._rows = sh._rows.map((r) => (r ? r.slice() : r));
-      n._maxRows = sh._maxRows; n._maxCols = sh._maxCols;
+      n._maxRows = sh._maxRows; n._maxCols = sh._maxCols; n._frozen = sh._frozen;
       n._fmt = JSON.parse(JSON.stringify(sh._fmt));
       return n;
     });
@@ -665,7 +671,11 @@ export function loadServer(opts = {}) {
     g, clock, drive, ssApp, props: props._store, cache: cache._cache, lockState, mail, logs, mt, urlFetch,
     /** Gửi request như client: doPost → JSON */
     post(req) {
+      // Móc rà soát (tests/review-hooks.mjs): chỉ bật khi đặt ISO_SYNC_AUDIT / ISO_MUT / ISO_SYNC_PARITY / ISO_RESEND
+      if (env.__hooks === undefined) env.__hooks = reviewHooks(env, { g, logs, ssApp, drive, props, cache, mail, lockState });
+      if (env.__hooks) env.__hooks.before(req);
       const out = g.doPost({ postData: { contents: typeof req === 'string' ? req : JSON.stringify(req) } });
+      if (env.__hooks) env.__hooks.after(req);
       return JSON.parse(out.getContent());
     },
     get(params) { return JSON.parse(g.doGet({ parameter: params }).getContent()); },
