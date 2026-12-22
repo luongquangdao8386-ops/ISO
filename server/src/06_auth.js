@@ -385,6 +385,8 @@ function requireSession_(req, action) {
   var c = cache_();
   var got = c.getAll(['ss:' + sid, 'rv:' + sid]);
   if (got['rv:' + sid]) throw got['rv:' + sid] === 'DATASET_RESET' ? apiError_('DATASET_RESET') : authRequired_('REVOKED');
+  // Dữ liệu vừa khôi phục (thế hệ khác): phiên tạo sau lần sao lưu không còn trong bảng, vẫn phải báo để app bỏ dữ liệu cũ trên máy
+  if (req.dataset_epoch !== sysProps_().dataset_epoch) throw apiError_('DATASET_RESET');
   var ss = got['ss:' + sid] ? JSON.parse(got['ss:' + sid]) : null;
   if (!ss) {
     var row = findOne_('Sessions', 'session_id', sid);

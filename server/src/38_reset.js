@@ -184,6 +184,8 @@ function resetWipe_(ctx, mode, ref) {
   });
   counts.Documents = docs.length - keepDocs.length;
   resetRewrite_('Documents', keepDocs);
+  // Ghi danh sách tệp ngay khi dòng Documents vừa mất: bước sau có lỗi thì việc nền vẫn bỏ được các tệp này vào thùng rác (d4.15)
+  if (trash.length) resetLeftWrite_(trash.concat(resetLeftRead_()));
   // 4. Bảng nghiệp vụ
   RESET_WIPE_ALWAYS_.concat(keepCat ? [] : RESET_WIPE_CATALOG_).forEach(function (name) {
     if (!sheetExists_(name)) return;

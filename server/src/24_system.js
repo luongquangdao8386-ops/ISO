@@ -147,7 +147,8 @@ function parseSettingInput_(def, v) {
   }
   var s = trimStr_(v);
   if (key === 'app_base_url' && s && !/^https:\/\/[^\s]+\/$/.test(s)) throw bad();
-  if (key === 'min_client_version' && !/^\d+\.\d+\.\d+$/.test(s)) throw bad();
+  // Cao hơn bản đang chạy thì mọi máy, kể cả máy Quản trị, bị chặn và không vào được để sửa lại
+  if (key === 'min_client_version' && (!appVersionParts_(s) || cmpAppVersion_(s, SERVER_VERSION) > 0)) throw bad();
   if (key === 'records_start_date' && s && !isDateStr_(s)) throw bad();
   if (key === 'scope_depts') return normScopeDepts_(s);
   if (FORM_CODE_SETTINGS_.indexOf(key) >= 0 && s && !ITEM_CODE_RE_.test(s.toUpperCase().replace(/\s+/g, ''))) throw bad();

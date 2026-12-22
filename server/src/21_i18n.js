@@ -123,6 +123,8 @@ function runBackgroundJobs() {
   autoMigrate_();
   // Xóa sạch (4c): tệp còn lại chưa kịp bỏ vào thùng rác
   try { resetTrashLeftover_(t0); } catch (e) { log_('resetTrashLeftover_: ' + (e && e.message)); }
+  // Khôi phục (d4.15): tệp của dữ liệu vừa lấy lại còn trong thùng rác
+  try { restoreFiles_(120000); } catch (e) { log_('restoreFiles_: ' + (e && e.message)); }
   // Thao tác đứt giữa chừng mà điện thoại không gửi lại (d4.9)
   try { var stale = resumeStaleOps_(); if (stale) log_('resumeStaleOps_: ghi nốt ' + stale + ' thao tác dở.'); } catch (e) { log_('resumeStaleOps_: ' + (e && e.message)); }
   if (!mtEnabled_()) { recordTriggerRun_('runBackgroundJobs', t0); return; }

@@ -210,13 +210,13 @@ function adminSetupOwner() {
   });
   ['SETUP_OWNER_CODE', 'SETUP_OWNER_NAME', 'SETUP_OWNER_TEMP_PIN'].forEach(delProp_);
   if (created === 'EXISTS') log_('Đã có owner đang hoạt động — không tạo thêm. Đã xóa 3 khóa SETUP_OWNER_*.');
-  else log_('Đã tạo owner ' + code + ' (cấp 4). Đăng nhập bằng PIN tạm trong 72 giờ, app sẽ bắt đổi PIN. Đã xóa 3 khóa SETUP_OWNER_*.');
+  else log_('Đã tạo owner ' + code + ' (cấp 4). Đăng nhập bằng PIN tạm trong ' + Number(setting_('temp_pin_hours')) + ' giờ, app sẽ bắt đổi PIN. Đã xóa 3 khóa SETUP_OWNER_*.');
 }
 
 /**
  * Owner quên PIN (cả THỬ lẫn THẬT): trong app không ai được động tới owner trừ chính owner,
  * nên người giữ tài khoản Google cấp PIN tạm từ trình soạn. Đặt OWNER_RESET_TEMP_PIN (6 số) rồi chạy hàm này;
- * khóa tự xóa ngay, không ghi PIN vào log. Owner đăng nhập bằng PIN tạm trong 72 giờ và phải đổi PIN; mọi phiên cũ bị thu hồi.
+ * khóa tự xóa ngay, không ghi PIN vào log. Owner đăng nhập bằng PIN tạm (hạn theo cài đặt temp_pin_hours, mặc định 72 giờ) và phải đổi PIN; mọi phiên cũ bị thu hồi.
  */
 function adminResetOwnerPin() {
   if (!prop_('BUSINESS_SPREADSHEET_ID')) throw new Error('Chưa setup — chạy setup trước.');
@@ -240,17 +240,19 @@ function adminResetOwnerPin() {
     writeAudit_({ user_id: SYSTEM_USER, action: 'user.resetPin', entity_type: 'USER', entity_id: u.user_id, before_json: null, after_json: { temp_pin_issued: true, by: 'adminResetOwnerPin' }, auth_basis: 'OWNER' });
     return u.employee_code;
   });
-  log_('Đã cấp PIN tạm cho owner ' + code + ' (hạn 72 giờ). Mọi phiên cũ của owner đã bị thu hồi; đăng nhập rồi đổi PIN ngay. Đã xóa OWNER_RESET_TEMP_PIN.');
+  log_('Đã cấp PIN tạm cho owner ' + code + ' (hạn ' + Number(setting_('temp_pin_hours')) + ' giờ). Mọi phiên cũ của owner đã bị thu hồi; đăng nhập rồi đổi PIN ngay. Đã xóa OWNER_RESET_TEMP_PIN.');
 }
 
 var TRIGGER_FUNCS_ = ['syncEvidenceHourly', 'runBackgroundJobs', 'backupData', 'sendDueMail'];
 
 /** Xóa trigger trùng tên rồi tạo lại đúng 4 trigger định kỳ: ngày có hồ sơ từ M&E / Checksheet mỗi giờ (2a), dịch bù mỗi 3 giờ,
  *  sao lưu hằng tuần, Gmail nhắc hạn mỗi ngày lúc email_hour (2b; Gmail tắt thì trigger không làm gì). Lần đầu chạy sau khi dán
- *  Code.gs mới: Google hỏi quyền mới ("kết nối dịch vụ bên ngoài" ở 2a, "gửi email thay mặt bạn" ở 2b) — bấm Cho phép. */
+ *  Code.gs mới: Google hỏi quyền mới ("kết nối dịch vụ bên ngoài" ở 2a, "gửi email thay mặt bạn" ở 2b) — bấm Cho phép.
+ *  Lần sao lưu một lần đang chờ (Sao lưu ngay, chạy lại sau 15 phút) giữ nguyên. */
 function installTriggers() {
+  var once = oneShotIds_();
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (TRIGGER_FUNCS_.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    if (TRIGGER_FUNCS_.indexOf(t.getHandlerFunction()) >= 0 && once.indexOf(t.getUniqueId()) < 0) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('syncEvidenceHourly').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('runBackgroundJobs').timeBased().everyHours(3).create();

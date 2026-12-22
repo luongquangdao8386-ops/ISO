@@ -1,0 +1,321 @@
+// d4.15 (Rà soát – phiên 7) phần máy chủ: sao lưu, thử khôi phục, xóa sạch (chỉ trên máy chủ giả lập), phiên bản app tối thiểu, tốc độ khi nhiều dữ liệu.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { freshServer, ownerClient, userClient, makeClient, uuid, APP_VERSION, OWNER_CODE, OWNER_PIN } from '../helpers.mjs';
+import { world } from '../world.mjs';
+
+const ok = (r) => { assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600)); return r; };
+const errCode = (r) => (r.errors && r.errors[0] ? r.errors[0].code : r.code);
+const setNow = (env, iso) => { env.clock.offset = Date.parse(iso) - Date.now(); env.g.dbReset_(); };
+const triggers = (env) => env.g.ScriptApp.getProjectTriggers();
+const oneShots = (env) => triggers(env).filter((t) => t.spec.fn === 'backupData' && t.spec.after);
+const file = (env, id) => env.drive._files.get(id);
+const NOW = '2026-12-22T08:00:00+07:00';
+
+function admin(now = NOW) {
+  const env = freshServer({ now });
+  const owner = ownerClient(env);
+  ok(owner.pin(OWNER_PIN));
+  return { env, owner };
+}
+
+/* ---------------- Sao lưu ---------------- */
+
+test('S1 bấm Sao lưu ngay rồi đổi thứ / giờ sao lưu, hay chạy lại installTriggers: bản đang chờ vẫn chạy, không kẹt "đang chờ" tới tuần sau', () => {
+  const { env, owner } = admin();
+  assert.equal(ok(owner.write('backup.run')).data.already, false);
+  assert.equal(oneShots(env).length, 1);
+  ok(owner.write('settings.edit', { changes: { backup_weekday: 'MONDAY', backup_hour: 3 } }));
+  assert.equal(oneShots(env).length, 1, 'lần Sao lưu ngay vẫn còn');
+  env.g.installTriggers();
+  assert.deepEqual(triggers(env).map((t) => t.spec.fn).sort(), ['backupData', 'backupData', 'runBackgroundJobs', 'sendDueMail', 'syncEvidenceHourly']);
+  env.g.backupData();
+  const v = ok(owner.call('backup.view')).data;
+  assert.equal(v.queued, false);
+  assert.equal(v.last_backup_status, 'VERIFIED');
+  assert.equal(triggers(env).filter((t) => t.spec.weekDay === 'MONDAY').length, 1, 'trigger hằng tuần theo ngày mới');
+});
+
+test('S2 trigger chạy một lần bị mất (xóa tay trong trình soạn): không báo đang chờ, bấm Sao lưu ngay lập lịch lại được', () => {
+  const { env, owner } = admin();
+  ok(owner.write('backup.run'));
+  oneShots(env).forEach((t) => env.g.ScriptApp.deleteTrigger(t));
+  assert.equal(ok(owner.call('backup.view')).data.queued, false, 'không còn gì chờ');
+  assert.equal(ok(owner.write('backup.run')).data.already, false);
+  assert.equal(oneShots(env).length, 1);
+  assert.equal(ok(owner.write('backup.run')).data.already, true, 'bấm lần nữa khi đang chờ: không lập thêm');
+  assert.equal(oneShots(env).length, 1);
+});
+
+test('S3 có người ghi trong lúc chép: báo Không nhất quán, tự chạy lại sau 15 phút và đạt; bản không kiểm chứng không tính là sao lưu', () => {
+  const w = world();
+  const { env, c } = w;
+  let n = 0;
+  env.drive._afterCopy = () => { if (n++ === 0) { const it = w.item('BM-SX-02-01'); ok(c[OWNER_CODE].write('item.edit', { item_id: it.item_id, note: 'ghi lúc đang chép' }, { expected_version: it.record_version })); } };
+  const m1 = env.g.backupData();
+  assert.equal(m1.status, 'INCONSISTENT', JSON.stringify(m1));
+  env.drive._afterCopy = null;
+  assert.equal(oneShots(env).length, 1, 'hẹn chạy lại');
+  assert.equal(oneShots(env)[0].spec.after, 15 * 60000);
+  const health = () => { env.g.dbReset_(); return env.g.healthRows_().find((x) => x.key === 'last_backup').status; };
+  assert.equal(health(), 'WARN');
+  env.clock.offset += 16 * 60000;
+  const m2 = env.g.backupData();
+  assert.equal(m2.status, 'VERIFIED');
+  assert.equal(m2.retry, true);
+  assert.equal(oneShots(env).length, 0);
+  assert.equal(health(), 'OK');
+});
+
+test('S4 sao lưu hỏng ở bước dọn bản cũ, ghi manifest hay ghi trạng thái: vẫn ra kết quả đúng, không mất lượt chạy lại, xóa sạch vẫn biết là đã sao lưu', () => {
+  const { env, owner } = admin();
+  const once = (fn, body) => { const real = env.g[fn]; env.g[fn] = () => { throw new Error('Service error: Drive'); }; try { return body(); } finally { env.g[fn] = real; } };
+  let m = once('pruneBackups_', () => env.g.backupData());
+  assert.equal(m.status, 'VERIFIED', 'bản sao đã xong thì dọn lỗi không làm hỏng');
+  assert.equal(ok(owner.call('backup.view')).data.last_backup_status, 'VERIFIED');
+  // Không nhất quán + dọn lỗi: vẫn hẹn chạy lại
+  setNow(env, '2026-12-23T08:00:00+07:00');
+  let n = 0;
+  env.drive._afterCopy = () => { if (n++ === 0) env.g.withWriteLock_(() => { const st = env.g.readState_(); env.g.stateWrite_(st, { sync_revision: ['INT', Number(st.map.sync_revision || 0) + 1] }, 'x'); }); };
+  m = once('pruneBackups_', () => env.g.backupData());
+  env.drive._afterCopy = null;
+  assert.equal(m.status, 'INCONSISTENT');
+  assert.equal(oneShots(env).length, 1);
+  env.g.backupData();
+  // Ghi manifest.json lỗi: không coi là bản đã kiểm chứng (không khôi phục được từ bản không có manifest), màn Sao lưu và trạng thái nói cùng một điều
+  setNow(env, '2026-12-24T08:00:00+07:00');
+  const folder = env.g.DriveApp.getFolderById(env.props.getProperty('DRIVE_BACKUP_FOLDER_ID'));
+  const realRoot = env.g.backupRoot_;
+  env.g.backupRoot_ = () => new Proxy(folder, { get: (t, k) => (k === 'createFolder' ? (name) => new Proxy(t.createFolder(name), { get: (f, kk) => (kk === 'createFile' ? () => { throw new Error('Service error: Drive'); } : f[kk]) }) : t[k]) });
+  try { m = env.g.backupData(); } finally { env.g.backupRoot_ = realRoot; }
+  assert.equal(m.status, 'FAILED');
+  const v = ok(owner.call('backup.view')).data;
+  assert.equal(v.last_backup_status, 'FAILED');
+  assert.equal(v.last_backup_ref, '2026-12-24_0800');
+});
+
+test('S5 dọn bản sao lưu cũ không đụng tệp máy chủ đang dùng làm dữ liệu (khôi phục tay: trỏ thẳng ID vào tệp trong thư mục sao lưu)', () => {
+  const { env, owner } = admin();
+  ok(owner.write('settings.edit', { changes: { backup_keep_count: 2 } }));
+  const first = env.g.backupData();
+  env.props.setProperty('BUSINESS_SPREADSHEET_ID', first.files.business);
+  env.props.setProperty('SECURITY_SPREADSHEET_ID', first.files.security);
+  for (let d = 23; d < 28; d++) { setNow(env, `2026-12-${d}T02:00:00+07:00`); assert.equal(env.g.backupData().status, 'VERIFIED'); }
+  assert.equal(!!file(env, first.files.business).trashed, false, 'tệp dữ liệu đang chạy không vào thùng rác');
+  assert.equal(!!file(env, first.files.security).trashed, false);
+  assert.equal(env.g.listBackups_().length, 3, 'bản đang dùng + 2 bản mới nhất');
+});
+
+/* ---------------- Cài đặt, nhật ký ---------------- */
+
+test('S6 phiên bản app tối thiểu: nhận đủ số bản (1.0.0-d4.10), chặn đúng máy chạy bản cũ hơn; cao hơn bản máy chủ thì không lưu (mọi máy, kể cả Quản trị, sẽ không vào được để sửa lại)', () => {
+  const { env, owner } = admin();
+  const as = (v) => ({ app_version: v });
+  const cur = env.g.SERVER_VERSION;
+  ok(owner.write('settings.edit', { changes: { min_client_version: '1.0.0-d4.10' } }, as(cur)));
+  assert.equal(owner.call('sync.changes', { cursor: 0 }, as('1.0.0-d4.9')).code, 'CLIENT_UPDATE_REQUIRED');
+  assert.equal(owner.call('sync.changes', { cursor: 0 }, as('1.0.0-d3.12')).code, 'CLIENT_UPDATE_REQUIRED');
+  ok(owner.call('sync.changes', { cursor: 0 }, as('1.0.0-d4.10')));
+  for (const v of ['2.0.0', '1.0.1', '1.0.0-d99.1', 'abc', '1.0', '1.0.0-', '1.0.0-d4', '']) {
+    assert.equal(errCode(owner.write('settings.edit', { changes: { min_client_version: v } }, as(cur))), 'INVALID_VALUE', v);
+  }
+  ok(owner.write('settings.edit', { changes: { min_client_version: cur } }, as(cur)));
+  ok(owner.call('sync.changes', { cursor: 0 }, as(cur)));
+  ok(owner.write('settings.edit', { changes: { min_client_version: '1.0.0' } }, as(cur)));
+  ok(owner.call('sync.changes', { cursor: 0 }, as(APP_VERSION)));
+});
+
+test('S7 cấp lại PIN owner: nhật ký ghi đúng số giờ PIN tạm còn hạn theo Cài đặt', () => {
+  const { env, owner } = admin();
+  ok(owner.write('settings.edit', { changes: { temp_pin_hours: 24 } }));
+  env.props.setProperty('OWNER_RESET_TEMP_PIN', '905172');
+  env.g.dbReset_();
+  env.logs.length = 0;
+  env.g.adminResetOwnerPin();
+  assert.ok(env.logs.some((l) => /24 giờ/.test(l)), env.logs.join('\n'));
+  assert.ok(!env.logs.some((l) => /72 giờ/.test(l)));
+});
+
+/* ---------------- Thử khôi phục ---------------- */
+
+const rowsOf = (env, id, name) => env.ssApp.openById(id).getSheetByName(name).getLastRow() - 1;
+const prop = (env, k) => env.props.getProperty(k);
+
+/** Có dữ liệu → sao lưu → làm tiếp vài việc (biểu sửa, hồ sơ mới, người mới, đổi PIN) */
+function drill() {
+  const w = world();
+  const { env, c, id, item } = w;
+  const it = item('BM-SX-02-01');
+  const n0 = env.rows('Records').length;
+  const m = env.g.backupData();
+  assert.equal(m.status, 'VERIFIED');
+  env.clock.offset += 3600000; env.g.dbReset_(); w.pinAll();
+  const rec = { record_id: uuid(), item_id: it.item_id, period_from: '2026-11-08', period_to: '2026-11-08', pages: 0, note: 'sổ giấy' };
+  const r = ok(c.SX2.write('record.submit', rec));
+  ok(c[OWNER_CODE].write('item.edit', { item_id: it.item_id, note: 'sửa sau khi sao lưu' }, { expected_version: item('BM-SX-02-01').record_version }));
+  const late = userClient(env, 'KT9', 2, '583929', { depts: 'SX' });
+  const ch = ok(c.SX2.call('pin.change', { current_pin: '583920', new_pin: '472915' }));
+  c.SX2.token = ch.data.token;
+  ok(c.SX2.call('sync.changes', { cursor: 0 }));
+  const old = { biz: prop(env, 'BUSINESS_SPREADSHEET_ID'), sec: prop(env, 'SECURITY_SPREADSHEET_ID'), epoch: prop(env, 'DATASET_EPOCH') };
+  return { w, env, c, id, it, n0, m, late, old, code: r.data.record.code };
+}
+
+test('K1 khôi phục: dữ liệu về đúng lúc sao lưu, mọi phiên cũ phải đăng nhập lại (không kẹt), ghi tiếp được, mã mới không trùng mã đã cấp; tệp cũ và bản sao lưu còn nguyên', () => {
+  const { w, env, c, it, n0, m, late, old, code } = drill();
+  // Chưa chọn bản: chỉ in danh sách, không đổi gì
+  env.logs.length = 0;
+  assert.equal(env.g.adminRestoreBackup(), null);
+  assert.ok(env.logs.some((l) => l.includes(m.folder)), 'in tên bản để chọn');
+  assert.equal(prop(env, 'BUSINESS_SPREADSHEET_ID'), old.biz);
+  const toks = [[c.SX2.token, 'SX2'], [c[OWNER_CODE].token, 'owner'], [late.token, 'KT9']];
+  env.props.setProperty('RESTORE_REF', m.folder);
+  env.g.adminRestoreBackup();
+  env.g.dbReset_();
+  assert.equal(env.rows('Records').length, n0);
+  assert.notEqual(w.item('BM-SX-02-01').note, 'sửa sau khi sao lưu');
+  assert.equal(env.rows('Users').some((u) => u.employee_code === 'KT9'), false);
+  assert.equal(prop(env, 'MAINTENANCE_MODE'), 'false');
+  assert.equal(prop(env, 'RESTORE_REF'), null, 'chỉ dùng một lần');
+  assert.notEqual(prop(env, 'DATASET_EPOCH'), old.epoch);
+  const st = env.g.readState_().map;
+  assert.equal(st.restored_from_ref, m.folder);
+  assert.equal(st.dataset_epoch, prop(env, 'DATASET_EPOCH'));
+  assert.ok(st.last_restore_at && st.restored_backup_at);
+  // Mọi máy đang đăng nhập (kể cả người tạo sau lần sao lưu): báo dữ liệu đặt lại, không phải lỗi lạ
+  for (const [tok, who] of toks) assert.equal(c.SX2.call('sync.changes', { cursor: 0 }, { token: tok, dataset_epoch: old.epoch }).code, 'DATASET_RESET', who);
+  // Đăng nhập lại ngay bằng PIN lúc sao lưu
+  const k2 = makeClient(env);
+  assert.equal(k2.login('SX2', '472915').ok, false, 'PIN đổi sau lần sao lưu không còn dùng');
+  ok(k2.login('SX2', '583920'));
+  assert.equal(ok(k2.call('sync.bootstrap', {})).data.server_version, env.g.SERVER_VERSION);
+  const r = ok(k2.write('record.submit', { record_id: uuid(), item_id: it.item_id, period_from: '2026-11-09', period_to: '2026-11-09', pages: 0, note: 'sau khôi phục' }));
+  assert.equal(env.rows('Records').length, n0 + 1);
+  assert.notEqual(r.data.record.code, code, 'mã đã cấp trước khi khôi phục (có thể đã ghi trên giấy) không cấp lại');
+  // Tệp trước khi khôi phục + bản sao lưu: không đổi, không vào thùng rác
+  assert.equal(rowsOf(env, old.biz, 'Records'), n0 + 1);
+  assert.match(file(env, old.biz).name, /^ISO_NghiepVu.*\(thay 2026-11-12_\d{4}\)$/);
+  assert.equal(rowsOf(env, m.files.business, 'Records'), n0);
+  for (const x of [old.biz, old.sec, m.files.business, m.files.security]) assert.equal(!!file(env, x).trashed, false);
+  assert.equal(triggers(env).length, 4);
+  assert.ok(env.rows('AuditLogs').some((a) => a.action === 'system.restore'));
+  // Sao lưu bản vừa khôi phục: đạt
+  env.clock.offset += 3600000;
+  assert.equal(env.g.backupData().status, 'VERIFIED');
+});
+
+test('K2 khôi phục khi bảng tính đang dùng đã mất; tên sai, bản chép thiếu dòng: dừng, app chạy tiếp với dữ liệu cũ', () => {
+  const { env, c, m, n0, old } = drill();
+  const go = (ref) => { env.props.setProperty('RESTORE_REF', ref); env.g.adminRestoreBackup(); };
+  assert.throws(() => go('2026-01-01_0000'), /Không có bản sao lưu/);
+  let n = 0;
+  env.drive._afterCopy = (src, x) => { if (n++ === 0) env.ssApp.openById(x).getSheetByName('Records').deleteRow(2); };
+  assert.throws(() => go(m.folder), /lệch số dòng.*Records/);
+  env.drive._afterCopy = null;
+  assert.equal(prop(env, 'BUSINESS_SPREADSHEET_ID'), old.biz);
+  assert.equal(prop(env, 'DATASET_EPOCH'), old.epoch);
+  assert.equal(prop(env, 'MAINTENANCE_MODE'), 'false');
+  ok(c[OWNER_CODE].call('sync.changes', { cursor: 0 }));
+  // Bảng tính nghiệp vụ bị xóa hẳn khỏi Drive
+  env.ssApp._books.delete(old.biz); env.drive._files.delete(old.biz);
+  go(m.folder);
+  assert.equal(env.rows('Records').length, n0);
+  const o = makeClient(env);
+  ok(o.login(OWNER_CODE, OWNER_PIN));
+  ok(o.call('sync.changes', { cursor: 0 }));
+});
+
+test('K3 trong lúc khôi phục không ai ghi được vào bảng cũ; đang bật bảo trì sẵn thì khôi phục xong vẫn bảo trì', () => {
+  const { env, c, it, m } = drill();
+  const codes = [];
+  const submit = (cl, d) => cl.write('record.submit', { record_id: uuid(), item_id: it.item_id, period_from: d, period_to: d, pages: 0, note: 'x' });
+  env.drive._afterCopy = () => { codes.push(submit(c.SX2, '2026-11-10').code); };
+  env.g.adminMaintenanceOn();
+  env.props.setProperty('RESTORE_REF', m.folder);
+  env.g.adminRestoreBackup();
+  assert.deepEqual(codes, ['SYSTEM_MAINTENANCE', 'SYSTEM_MAINTENANCE']);
+  assert.equal(prop(env, 'MAINTENANCE_MODE'), 'true');
+  env.g.adminMaintenanceOff();
+  const k = makeClient(env);
+  ok(k.login('SX2', '583920'));
+  ok(submit(k, '2026-11-10'));
+});
+
+test('K4 xóa sạch nhầm rồi khôi phục từ bản tự sao lưu trước khi xóa: dữ liệu và tệp (ảnh hồ sơ, PDF) mở lại được, việc nền không bỏ tệp vào thùng rác lần nữa', () => {
+  const w = world();
+  const { env, c } = w;
+  const count = () => Object.fromEntries(['Items', 'Versions', 'Records', 'Capas', 'Documents', 'TplFiles', 'Clauses'].map((n) => [n, env.rows(n).length]));
+  const before = count();
+  const ids = env.rows('Documents').flatMap((d) => [d.drive_file_id, d.thumb_drive_file_id]).filter(Boolean);
+  // Hết thời gian giữa chừng khi bỏ tệp: còn danh sách tệp chờ việc nền làm tiếp
+  env.g.RESET_BUDGET_MS_ = -1;
+  const r = ok(c[OWNER_CODE].write('system.reset', { mode: 'ALL', confirm: 'XÓA TOÀN BỘ' }));
+  env.g.RESET_BUDGET_MS_ = 270000;
+  assert.ok(r.data.files_left > 0);
+  assert.equal(env.rows('Records').length, 0);
+  ids.slice(0, 5).forEach((x) => { file(env, x).trashed = true; });
+  env.clock.offset += 3600000; env.g.dbReset_();
+  env.props.setProperty('RESTORE_REF', r.data.backup);
+  env.g.adminRestoreBackup();
+  env.g.dbReset_();
+  assert.deepEqual(count(), before);
+  env.g.runBackgroundJobs();
+  assert.deepEqual(ids.filter((x) => file(env, x).trashed), [], 'tệp ra khỏi thùng rác và ở lại');
+  const st = env.g.readState_().map;
+  assert.equal(st.maintenance_mode, false, 'bản sao chụp lúc đang bảo trì');
+  assert.equal(prop(env, 'RESET_TRASH_FILE'), null);
+  const o = makeClient(env);
+  ok(o.login(OWNER_CODE, OWNER_PIN));
+  const doc = env.rows('Documents').find((d) => d.entity_type === 'RECORD');
+  ok(o.call('doc.get', { document_id: doc.document_id }));
+  // Xóa sạch lại được bình thường
+  ok(o.pin(OWNER_PIN));
+  ok(o.write('system.reset', { mode: 'KEEP_CATALOG', confirm: 'XÓA TOÀN BỘ' }));
+});
+
+test('K5 khôi phục không làm gửi lại thư nhắc hạn đã gửi sau lần sao lưu', () => {
+  const { env, m } = drill();
+  const log = (o) => ({ notification_id: uuid(), dedupe_key: 'k:' + o.stage, run_date: '2026-11-12', recipient_id: 'x', entity_type: 'ITEM', entity_id: 'y', ...o });
+  env.g.withWriteLock_(() => env.g.insertRows_('NotificationLogs', [log({ stage: 'A', status: 'SENT' }), log({ stage: 'B', status: 'QUEUED' })]));
+  env.props.setProperty('RESTORE_REF', m.folder);
+  env.g.adminRestoreBackup();
+  env.g.dbReset_();
+  assert.deepEqual(env.rows('NotificationLogs').map((x) => [x.dedupe_key, x.status]).sort(), [['k:A', 'SENT'], ['k:B', 'SKIPPED']]);
+});
+
+/* ---------------- Xóa sạch (chỉ trên máy chủ giả lập) ---------------- */
+
+test('R1 xóa sạch đứt giữa chừng ở bất kỳ bước ghi nào: hết bảo trì, owner vào lại và chạy lại được, kết quả như xóa một lần, không tệp nào bị bỏ quên trên Drive', () => {
+  const clear = 'resetClearRows_';
+  const left = (env) => Object.fromEntries(['Items', 'Versions', 'Records', 'Capas', 'Ncrs', 'Audits', 'MgmtReviews', 'Documents', 'TplFiles', 'ReportRuns', 'Operations'].map((n) => [n, env.rows(n).length]));
+  for (const [fn, at] of [[clear, 1], [clear, 2], [clear, 9], ['writeRowsBulk_', 1], ['stateWrite_', 3], ['stateWrite_', 4], ['writeAudit_', 1]]) {
+    const w = world();
+    const { env, c } = w;
+    const ids = env.rows('Documents').filter((d) => d.entity_type !== 'TPL').flatMap((d) => [d.drive_file_id, d.thumb_drive_file_id]).filter(Boolean);
+    const real = env.g[fn];
+    let n = 0, hit = false;
+    env.g[fn] = (...a) => { if (!hit && env.props.getProperty('RESET_RUNNING') && ++n === at) { hit = true; throw new Error('Service Spreadsheets failed'); } return real(...a); };
+    const tag = fn + '#' + at;
+    const r = c[OWNER_CODE].write('system.reset', { mode: 'KEEP_CATALOG', confirm: 'XÓA TOÀN BỘ' });
+    env.g[fn] = real;
+    assert.equal(hit, true, tag);
+    env.g.dbReset_();
+    assert.equal(prop(env, 'MAINTENANCE_MODE'), 'false', tag);
+    assert.equal(prop(env, 'RESET_RUNNING'), null, tag);
+    if (!r.ok) {
+      env.clock.offset += 60000;
+      const o = makeClient(env);
+      ok(o.login(OWNER_CODE, OWNER_PIN));
+      ok(o.call('sync.bootstrap', {}));
+      assert.equal(o.call('system.status', {}).data.checks.find((x) => x.key === 'reset').status, 'WARN', tag);
+      ok(o.pin(OWNER_PIN));
+      ok(o.write('system.reset', { mode: 'KEEP_CATALOG', confirm: 'XÓA TOÀN BỘ' }));
+    }
+    env.g.dbReset_();
+    env.g.runBackgroundJobs();
+    const l = left(env);
+    assert.deepEqual(Object.entries(l).filter(([k, v]) => v && !['Items', 'TplFiles', 'Documents'].includes(k)), [], tag);
+    assert.equal(l.Documents, env.rows('Documents').filter((d) => d.entity_type === 'TPL').length, tag);
+    assert.deepEqual(ids.filter((x) => !file(env, x).trashed), [], tag + ': tệp của dữ liệu đã xóa còn nằm lại trên Drive');
+  }
+});
