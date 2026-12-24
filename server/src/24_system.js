@@ -105,7 +105,8 @@ function auditView_(ctx) {
 /* ---------------- Cấu hình ---------------- */
 
 /** Khóa không sửa trong màn Cấu hình (logo sửa ở màn riêng) */
-var SETTINGS_READONLY_ = { report_logo_file_id: 1, report_logo_rev: 1, bg_login_file_id: 1, bg_login_rev: 1, bg_home_file_id: 1, bg_home_rev: 1, backup_mirror_email: 1, evidence_sources: 1, gmail_enabled: 1, email_hour: 1 };
+var SETTINGS_READONLY_ = { report_logo_file_id: 1, report_logo_rev: 1, bg_login_file_id: 1, bg_login_rev: 1, bg_home_file_id: 1, bg_home_rev: 1,
+  bg_login_video_file_id: 1, bg_login_video_poster_id: 1, bg_login_video_rev: 1, backup_mirror_email: 1, evidence_sources: 1, gmail_enabled: 1, email_hour: 1 };
 /** Cài đặt là mã biểu in trên phiếu / sổ (viết hoa, bỏ dấu cách, đúng dạng mã biểu) */
 var FORM_CODE_SETTINGS_ = ['capa_form_code', 'capa_log_form_code', 'complaint_form_code', 'd8_form_code', 'scar_form_code', 'ncr_form_code', 'ncr_log_form_code', 'ncr_decision_form_code',
   'audit_program_form_code', 'audit_plan_form_code', 'audit_checklist_form_code', 'audit_report_form_code', 'mreview_form_code'];
@@ -355,7 +356,9 @@ function healthRows_() {
   var base = String(setting_('app_base_url') || '');
   add('app_base_url', !!base, base, base ? '' : 'Chưa điền app_base_url');
   add('report_logo', true, setting_('report_logo_rev') ? 'ON' : 'OFF');
-  add('bg', true, 'Đăng nhập: ' + (setting_('bg_login_rev') ? 'ảnh riêng' : 'ảnh mặc định') + ' · Trang chủ: ' + (setting_('bg_home_rev') ? 'ảnh riêng' : 'ảnh mặc định'));
+  // Tệp ảnh / video trên Drive bị xóa tay → app tự về ảnh mặc định; dòng này báo để Quản trị chọn lại
+  var bgL = bgHealthText_('LOGIN'), bgH = bgHealthText_('HOME'), bgV = bgHealthText_('LOGIN_VIDEO'), bgLost = /mất/.test(bgL + bgH + bgV);
+  add('bg', !bgLost, 'Đăng nhập: ' + bgL + ' · Trang chủ: ' + bgH + (bgRev_('LOGIN_VIDEO') ? ' · Video đăng nhập: ' + bgV : ''), bgLost ? 'Chọn lại ảnh / video ở Tài khoản → Quản trị → Ảnh nền đăng nhập, trang chủ' : '');
   // Báo cáo (2c): số báo cáo đã lưu (mã BC), thiếu sheet ReportRuns → chạy migrateSchema
   var rh = reportHealth_();
   add('reports', rh[0], rh[1], rh[2]);

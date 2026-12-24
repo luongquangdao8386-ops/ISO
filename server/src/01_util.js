@@ -184,7 +184,7 @@ function redact_(obj) {
   var out = {};
   Object.keys(obj).forEach(function (k) {
     if (SECRET_KEYS_.indexOf(k) >= 0) return;
-    if (k === 'content_b64' || k === 'thumb_b64') { out[k] = '[' + String(obj[k] || '').length + ' chars]'; return; }
+    if (k === 'content_b64' || k === 'thumb_b64' || k === 'poster_b64') { out[k] = '[' + String(obj[k] || '').length + ' chars]'; return; }
     out[k] = redact_(obj[k]);
   });
   return out;

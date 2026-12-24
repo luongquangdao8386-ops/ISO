@@ -16,7 +16,7 @@ function normalizeForHash_(o) {
   var out = {};
   Object.keys(o).forEach(function (k) {
     if (SECRET_KEYS_.indexOf(k) >= 0) return;
-    if ((k === 'content_b64' || k === 'thumb_b64') && typeof o[k] === 'string') { out[k] = 'sha:' + b64url_(sha256_(o[k])); return; }
+    if ((k === 'content_b64' || k === 'thumb_b64' || k === 'poster_b64') && typeof o[k] === 'string') { out[k] = 'sha:' + b64url_(sha256_(o[k])); return; }
     out[k] = normalizeForHash_(o[k]);
   });
   return out;

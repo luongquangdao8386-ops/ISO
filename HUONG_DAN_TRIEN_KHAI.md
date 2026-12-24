@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.15 (rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.16 (video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -158,6 +158,41 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 - **Menu trái (máy tính)**: trước đi qua màn của nhóm nào là nhóm đó mở thêm, không tự gập → menu dài lại. Nay **chỉ một nhóm mở** — nhóm
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
+
+## CẬP NHẬT LÊN BẢN 4.16 (1.0.0-d4.16, Video nền màn đăng nhập và màn chờ) — dán Code.gs, không cần migrateSchema
+
+Làm giống app M&E bản 1.0.0-d4.68. **Chưa phát hành** (chờ câu "phát hành ISO").
+
+**Đổi gì**
+- **Video nền:** Quản trị tải lên ở trang Ảnh nền. Video chạy lặp, không tiếng, ở cả màn đăng nhập và màn chờ mở app. Tệp nằm **riêng tư trên
+  Drive của máy chủ ISO**, không nằm trong mã app.
+- **Ô đăng nhập và ô chờ gọn, không che hình:** iPhone là thẻ thấp nằm dưới hình; máy tính là thanh mỏng ở đáy. Không có video thì cũng gọn như vậy.
+- **Màn chờ chạy hết video ít nhất một lượt** rồi mới vào. Hết lượt mà chưa tải xong thì video lặp lại, tải xong lúc nào vào lúc đó. Nút **Vào
+  ngay** hiện khi dữ liệu đã sẵn sàng. Video dài thì app chờ tối đa khoảng 20 giây.
+
+**Cài (sau khi Claude đã phát hành):**
+1. <https://script.google.com> → `ISO_MayChu_THAT` → `Code.gs` → Ctrl+A → xóa → mở
+   `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/Code.gs` → Ctrl+A → Ctrl+C → dán → **Lưu**.
+2. **Triển khai → Quản lý các bản triển khai** → bút chì → Phiên bản: **Phiên bản mới** → Mô tả `d4.16 video nen` → **Triển khai**. Đừng dùng
+   "Triển khai mới" (tạo ra link máy chủ khác, app không dùng link đó).
+3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.16`. Lần dán này gồm cả 4.15 nếu chưa dán.
+4. **Tài khoản → Quản trị → Ảnh nền đăng nhập, trang chủ** → khung **Video nền màn đăng nhập** → **Chọn video** → xem trước → **Dùng video này** →
+   nhập PIN. Khung ghi "Máy chủ đang chạy bản …" nghĩa là bước 2 chưa xong: làm lại bước 2 rồi bấm **Thử lại**.
+
+**Tệp video**
+- **MP4 (H.264), tối đa 3 MB.** Quay bằng iPhone thường là .MOV và rất nặng: phải nén trước.
+- Giữ **1920×1080** cho nét trên máy tính (8 giây nén còn khoảng 2,6 MB). Nên dài 5–15 giây, cảnh cuối giống cảnh đầu, phần đáy để trống cho thanh
+  đăng nhập.
+- Đổi: **Thay video khác**. Bỏ: **Bỏ video** → hai màn dùng lại ảnh nền.
+
+**Cần biết**
+- Mỗi lần mở app lâu bằng độ dài video. Muốn nhanh hơn thì thay video ngắn hơn.
+- Mỗi máy nhận video sau lần đăng nhập (đồng bộ) kế tiếp, tải một lần rồi giữ trên máy. Máy chưa đăng nhập lần nào thấy ảnh mặc định.
+- iPhone bật **Chế độ nguồn điện thấp** hoặc **Giảm chuyển động**, Windows tắt **Animation effects** (Settings → Accessibility → Visual effects):
+  chỉ hiện ảnh cảnh đầu và vào ngay, không giữ lại ở màn chờ. Khung Video nền có dòng nhắc khi máy đang tắt hiệu ứng chuyển động.
+- **Trạng thái hệ thống** báo vàng khi tệp ảnh nền hoặc video trên Drive bị xóa tay.
+
+**Đã thử trên giả lập — không cần làm:** `tests/ui/bg.test.mjs` (4 test), `tests/server/bg.test.mjs` (3 test).
 
 ## CẬP NHẬT SAU RÀ SOÁT LỖI (1.0.0-d4.15) — dán Code.gs, không cần migrateSchema
 

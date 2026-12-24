@@ -9,8 +9,8 @@ import { stopRouter, setLeaveHook } from './router.js';
 import { invalidate } from './data.js';
 import { applyBg } from './bg.js';
 
-// Ảnh nền riêng (Quản trị → Ảnh nền) đã giữ trên máy: gắn ngay cho màn chờ / đăng nhập
-applyBg().catch(() => {});
+// Ảnh nền / video nền riêng (Quản trị → Ảnh nền) đã giữ trên máy: gắn ngay cho màn chờ / đăng nhập
+const bgReady = applyBg().catch(() => {});
 
 const root = document.getElementById('app');
 applyEnvTitle(ls.get('env'));
@@ -286,6 +286,8 @@ async function start() {
   const onPage = (n) => bootUi.page(n);
   if (cur0 === null || cur0 === undefined) { const b = await bootstrap({ onPage }); if (!b.ok) toast(esc(resMsg(b)), 'err'); } else await pullChanges({ first: { ...r, since: cursor0 }, onPage });
   bootUi.step(3);
+  await bgReady; // video giữ trên máy đã gắn vào màn chờ (nếu có) rồi mới biết có phải chờ hết lượt không
+  await bootUi.videoLap();
   await goApp(false); // enterApp tự gửi nháp của người này ở nền
 }
 

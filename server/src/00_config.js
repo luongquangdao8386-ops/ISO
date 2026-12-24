@@ -5,7 +5,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.15';
+var SERVER_VERSION = '1.0.0-d4.16';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -116,7 +116,11 @@ var SETTINGS_DEFAULTS = [
   ['bg_login_file_id', 'STRING', '', false, 1, 'Tệp ảnh nền màn đăng nhập (Drive)', '登录页背景图片文件（云端硬盘）'],
   ['bg_login_rev', 'STRING', '', true, 1, 'Phiên bản ảnh nền màn đăng nhập (trống = ảnh mặc định)', '登录页背景图片版本（空=默认图片）'],
   ['bg_home_file_id', 'STRING', '', false, 1, 'Tệp ảnh nền trang chủ (Drive)', '首页背景图片文件（云端硬盘）'],
-  ['bg_home_rev', 'STRING', '', true, 1, 'Phiên bản ảnh nền trang chủ (trống = ảnh mặc định)', '首页背景图片版本（空=默认图片）']
+  ['bg_home_rev', 'STRING', '', true, 1, 'Phiên bản ảnh nền trang chủ (trống = ảnh mặc định)', '首页背景图片版本（空=默认图片）'],
+  // d4.16: video nền màn đăng nhập và màn chờ mở app (ô LOGIN_VIDEO) + ảnh tĩnh cảnh đầu; '' = không có video
+  ['bg_login_video_file_id', 'STRING', '', false, 1, 'Tệp video nền màn đăng nhập (Drive)', '登录页背景视频文件（云端硬盘）'],
+  ['bg_login_video_poster_id', 'STRING', '', false, 1, 'Tệp ảnh cảnh đầu của video nền (Drive)', '背景视频首帧图片文件（云端硬盘）'],
+  ['bg_login_video_rev', 'STRING', '', true, 1, 'Phiên bản video nền màn đăng nhập (trống = không có)', '登录页背景视频版本（空=无）']
 ];
 
 /** Khóa SystemState ban đầu. Bộ đếm `code_seq.*`, `table_rev.*` thêm khi dùng. */
