@@ -161,7 +161,7 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 
 ## CẬP NHẬT LÊN BẢN 4.16 (1.0.0-d4.16, Video nền màn đăng nhập và màn chờ) — dán Code.gs, không cần migrateSchema
 
-Làm giống app M&E bản 1.0.0-d4.68. **Chưa phát hành** (chờ câu "phát hành ISO").
+Làm giống app M&E bản 1.0.0-d4.68. **Đã phát hành** 24/12/2026.
 
 **Đổi gì**
 - **Video nền:** Quản trị tải lên ở trang Ảnh nền. Video chạy lặp, không tiếng, ở cả màn đăng nhập và màn chờ mở app. Tệp nằm **riêng tư trên
