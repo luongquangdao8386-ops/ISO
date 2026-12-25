@@ -5,7 +5,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.16';
+var SERVER_VERSION = '1.0.0-d4.17';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -17,6 +17,16 @@ var NAME_PREFIX = 'ISO_';    // tên spreadsheet, thư mục Drive
 
 /** Bản ghi do máy chủ tạo thay mặt hệ thống (trigger, dịch nền) */
 var SYSTEM_USER = 'SYSTEM';
+
+/**
+ * Lịch ngày nghỉ mặc định năm 2027 (d4.17), như app Checksheet: lễ Việt Nam và nghỉ Tết công ty 01/02–14/02. Kỳ hồ sơ mà mọi ngày đều
+ * nghỉ thì không báo quá hạn. Sửa ở Tài khoản → Quản trị → Lịch ngày nghỉ (mỗi năm nhập một lần).
+ */
+var OFF_DATES_DEFAULT_ = ['2027-01-01', '2027-04-16', '2027-04-30', '2027-05-01', '2027-09-02', '2027-09-03', '2027-11-24']
+  .map(function (d) { return { d: d, t: 'HOLIDAY' }; })
+  .concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(function (n) { return { d: '2027-02-' + (n < 10 ? '0' : '') + n, t: 'TET' }; }))
+  .sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+var OFF_DATE_KINDS_ = ['HOLIDAY', 'TET'];
 
 /**
  * Settings mặc định.
@@ -69,6 +79,9 @@ var SETTINGS_DEFAULTS = [
   ['admin_self_approval', 'BOOL', true, true, 1, 'Quản trị (cấp 4) được duyệt phiên bản do chính mình soạn', '管理员（4级）可审批自己编写的版本'],
   ['record_grace_days', 'INT', 3, true, 1, 'Số ngày cho phép trễ khi xét hồ sơ', '记录允许延迟天数'],
   ['records_start_date', 'STRING', '', true, 1, 'Ngày bắt đầu tính hồ sơ cho biểu ● nhập từ Excel (trống = ngày nhập danh mục đầu tiên)', 'Excel导入的●表单开始计算记录的日期（空=首次导入目录日期）'],
+  // d4.17: lịch ngày nghỉ công ty — sửa ở màn Lịch ngày nghỉ (/admin/offdays)
+  ['off_weekdays', 'STRING', '7', true, 1, 'Ngày nghỉ hằng tuần (1 = Thứ Hai … 7 = Chủ nhật)', '每周休息日（1=周一…7=周日）'],
+  ['off_dates_json', 'JSON', OFF_DATES_DEFAULT_, true, 1, 'Ngày lễ, nghỉ Tết', '节假日、春节休假'],
   ['record_status_cache_seconds', 'INT', 300, false, 1, 'Bộ đệm tình trạng hồ sơ trên máy chủ (giây)', '服务器记录状态缓存（秒）'],
   // 26/11/2026 (người dùng cần đánh dấu biểu đã làm): ghi hồ sơ không kèm ảnh / tệp — hồ sơ giấy, Ghi chú bắt buộc (nơi lưu)
   ['record_no_file', 'BOOL', true, true, 1, 'Cho ghi hồ sơ không kèm ảnh / tệp (hồ sơ giấy: ghi nơi lưu ở Ghi chú)', '允许不附照片/文件登记记录（纸质记录：在备注写明存放处）'],
@@ -257,8 +270,8 @@ var TPL_MIMES_ = {
 var RECORD_STATUS_ = ['SUBMITTED', 'RETURNED', 'VOID'];
 var RECORD_MAX_FILES_ = 30;
 var RECORD_MAX_RANGE_DAYS_ = 400;
-/** Ô tình trạng hồ sơ theo kỳ: Đúng hạn ✓ · Quá hạn ! · Chưa tới hạn – · Không tính (để trống) */
-var CELL_CODES_ = { OK: 'O', LATE: 'L', DUE: 'D', NA: 'N' };
+/** Ô tình trạng hồ sơ theo kỳ: Đúng hạn ✓ · Quá hạn ! · Chưa tới hạn – · Không tính (để trống) · Ngày nghỉ (ô xám, d4.17) */
+var CELL_CODES_ = { OK: 'O', LATE: 'L', DUE: 'D', NA: 'N', OFF: 'F' };
 
 /** Trạng thái phiên bản (mục 6 đặc tả) */
 var VERSION_STATES_ = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'ISSUED', 'SUPERSEDED', 'CANCELLED'];

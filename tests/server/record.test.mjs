@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, uuid, fakeJpegB64, OWNER_PIN } from '../helpers.mjs';
-import { itemRecordStatus, periodOf, lastPeriods, periodsInRange, isoWeekKey } from '../../js/periods.js';
+import { itemRecordStatus, periodOf, lastPeriods, periodsInRange, isoWeekKey, offCal } from '../../js/periods.js';
 
 const NOW = '2026-11-11T08:00:00+07:00'; // Thứ Tư, tuần 2026-W46
 
@@ -46,7 +46,7 @@ function assertSameAsClient(env, owner) {
   assert.equal(srv.data.items.length, items.length);
   for (const s of srv.data.items) {
     const it = items.find((x) => x.item_id === s.item_id);
-    const c = itemRecordStatus(it, recs.filter((r) => r.item_id === it.item_id), { today: srv.data.today, grace: settings.record_grace_days, startSetting: settings.records_start_date || '' });
+    const c = itemRecordStatus(it, recs.filter((r) => r.item_id === it.item_id), { today: srv.data.today, grace: settings.record_grace_days, startSetting: settings.records_start_date || '', cal: offCal(settings) });
     const pick = (o) => ({ type: o.type, counted: o.counted, reason: o.reason, start: o.start, cells: o.cells.map((x) => x.key + ':' + x.st).join(','), due: o.due_key + ':' + o.due_st, overdue: o.overdue, late_n: o.late_n, last: o.last_date, count: o.count });
     assert.deepEqual(pick(c), pick(s), it.code);
   }
@@ -115,7 +115,7 @@ test('nộp khi mất mạng: record.submit rồi ảnh đi sau qua hàng chờ;
   const b = submit(sx, env, 'BM-SX-02-01', '2026-11-06', '2026-11-06');
   assert.equal(b.r.ok, true, JSON.stringify(b.r));
   assert.equal(rec(env, b.id).code, 'HS-2611-0002');
-  // Bảng kỳ (12 ngày: 31/10 … 11/11): 31/10–06/11 ✓ · 07/11 quá 3 ngày → ! · 08/11–11/11 chưa tới hạn
+  // Bảng kỳ (12 ngày: 31/10 … 11/11): 31/10–06/11 ✓ (Chủ nhật 01/11 có hồ sơ vẫn ✓) · 07/11 quá 3 ngày → ! · Chủ nhật 08/11 nghỉ · 09–11/11 chưa tới hạn
   const s = statusOf(sx, env, 'BM-SX-02-01');
   assert.equal(s.type, 'DAY');
   assert.equal(s.counted, true);
@@ -124,7 +124,8 @@ test('nộp khi mất mạng: record.submit rồi ảnh đi sau qua hàng chờ;
   assert.equal(s.cells.length, 12);
   for (const d of ['2026-10-31', '2026-11-01', '2026-11-05', '2026-11-06']) assert.equal(m[d], 'OK', d);
   assert.equal(m['2026-11-07'], 'LATE');
-  for (const d of ['2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11']) assert.equal(m[d], 'DUE', d);
+  assert.equal(m['2026-11-08'], 'OFF');
+  for (const d of ['2026-11-09', '2026-11-10', '2026-11-11']) assert.equal(m[d], 'DUE', d);
   assert.equal(s.due_key, '2026-11-07');
   assert.equal(s.overdue, true);
   assert.equal(s.late_n, 1);
@@ -293,9 +294,11 @@ test('bảng kỳ biểu tuần, tháng, năm; khi phát sinh không quá hạn;
   m = cellMap(s);
   assert.equal(s.start, '2026-11-01');
   assert.equal(m['2026-10-31'], 'NA');
-  assert.equal(m['2026-11-01'], 'LATE');
+  assert.equal(m['2026-11-01'], 'OFF'); // Chủ nhật
+  assert.equal(m['2026-11-02'], 'LATE');
   assert.equal(m['2026-11-07'], 'LATE');
-  assert.equal(m['2026-11-08'], 'DUE');
+  assert.equal(m['2026-11-08'], 'OFF');
+  assert.equal(m['2026-11-09'], 'DUE');
   // Ban hành lần 02 trong app: ngày bắt đầu tính giữ 01/11 (không lùi về ngày ban hành mới)
   const it = item(env, 'BM-SX-01-01');
   const vid = uuid();

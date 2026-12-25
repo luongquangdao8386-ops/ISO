@@ -7,6 +7,9 @@ import { roleLevel, isOwner, recs, boot, allDepts, users, pickable, scopeDepts, 
 import { textInput, selectInput, dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, canRetry, busy, bilingualInputs } from '../form.js';
 import { rememberReportLogo } from '../report-logo.js';
 import { afterCommit } from '../app.js';
+import { offSettingText } from './offdays.js';
+
+const OFF_SETTINGS = ['off_weekdays', 'off_dates_json']; // sửa ở màn Lịch ngày nghỉ (/admin/offdays)
 
 const errBox = (r) => `<div class="card">${esc(resMsg(r))}</div>`;
 const spinner = '<div class="spinner" role="status"></div>';
@@ -438,6 +441,7 @@ export async function renderAudit(view, { shell }) {
 /* ====================== Trạng thái hệ thống ====================== */
 
 function settingValue(s) {
+  if (OFF_SETTINGS.includes(s.key)) return offSettingText(s);
   if (s.type === 'BOOL') return s.value ? '✓' : '✗';
   if (s.type === 'JSON') return esc(JSON.stringify(s.value));
   if (s.type === 'INT' || s.type === 'NUMBER') return esc(fmtNumber(s.value));
@@ -486,7 +490,7 @@ export async function renderStatus(view, { shell }) {
       <div class="table-wrap"><table class="tbl"><tbody>${checks}</tbody></table></div></section>
     <section class="card"><h2>${bi('adm.status.settings')}</h2>
       <div class="table-wrap"><table class="tbl settings"><tbody>${d.settings.map((s) => `<tr><td>${esc(s.description_vi)} · ${esc(s.description_zh)}<div class="muted small"><code>${esc(s.key)}</code></div></td>
-        <td>${settingValue(s)}</td><td>${s.readonly ? badge('adm.status.readonly') : `<button type="button" class="btn small" data-set="${esc(s.key)}">${ICON.edit}${bi('btn.edit')}</button>`}</td></tr>`).join('')}</tbody></table></div></section>`;
+        <td>${settingValue(s)}</td><td>${s.readonly ? badge('adm.status.readonly') : OFF_SETTINGS.includes(s.key) ? `<a class="btn small" href="#/admin/offdays">${ICON.edit}${bi('btn.edit')}</a>` : `<button type="button" class="btn small" data-set="${esc(s.key)}">${ICON.edit}${bi('btn.edit')}</button>`}</td></tr>`).join('')}</tbody></table></div></section>`;
   $$('[data-set]', view).forEach((b) => b.addEventListener('click', async () => {
     const s = d.settings.find((x) => x.key === b.dataset.set);
     if (s && await editSetting(s)) renderStatus(view, { shell });

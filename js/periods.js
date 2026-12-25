@@ -113,6 +113,54 @@ export function recordsStart(it, startSetting) {
   return String(it.issued_at || '');
 }
 
+/* Lịch ngày nghỉ (d4.17) — giống hệt offCal_, offDayKind_, periodOff_, recordDeadline_ của máy chủ (17_records.js) */
+export const OFF_KINDS = ['HOLIDAY', 'TET'];
+let offMemo = null;
+/**
+ * Lịch nghỉ từ cài đặt: {wd: {1..7: true}, dates: {'YYYY-MM-DD': 'HOLIDAY' | 'TET'}}. off_weekdays "7" = Chủ nhật (1 = Thứ Hai);
+ * off_dates_json [{d, t}]. Máy chủ cũ (chưa có hai cài đặt này) = không ngày nào nghỉ, tính như trước.
+ */
+export function offCal(settings) {
+  const st = settings || {};
+  const sig = String(st.off_weekdays ?? '') + '|' + JSON.stringify(st.off_dates_json || []);
+  if (offMemo && offMemo.sig === sig) return offMemo;
+  const cal = { sig, wd: {}, dates: {}, dl: {} };
+  for (const x of String(st.off_weekdays ?? '').split(',')) { const n = Number(x.trim()); if (n >= 1 && n <= 7 && Math.floor(n) === n) cal.wd[n] = true; }
+  for (const o of (Array.isArray(st.off_dates_json) ? st.off_dates_json : [])) if (o && isDate(String(o.d)) && OFF_KINDS.includes(o.t)) cal.dates[String(o.d)] = o.t;
+  offMemo = cal;
+  return cal;
+}
+/** Loại ngày nghỉ: 'TET' | 'HOLIDAY' | 'WEEKLY' | '' (ngày làm việc); lễ / Tết ưu tiên hơn nghỉ hằng tuần */
+export function offDayKind(iso, cal) {
+  if (!cal) return '';
+  if (cal.dates[iso]) return cal.dates[iso];
+  return cal.wd[new Date(iso + 'T00:00:00Z').getUTCDay() || 7] ? 'WEEKLY' : '';
+}
+/** Mọi ngày của kỳ đều nghỉ (ngày nghỉ; tuần nghỉ Tết trọn tuần) → không phải nộp */
+export function periodOff(p, cal) {
+  if (!cal) return false;
+  for (let d = p.from, g = 0; d <= p.to && g < 400; g++) {
+    if (!offDayKind(d, cal)) return false;
+    d = addDays(d, 1);
+  }
+  return true;
+}
+/** Hạn chót nộp của kỳ kết thúc ngày `to`: sau số ngày cho phép trễ; rơi vào ngày nghỉ thì dời tới ngày làm việc kế tiếp */
+export function recordDeadline(to, grace, cal) {
+  const d0 = addDays(to, grace);
+  if (!cal) return d0;
+  if (cal.dl[d0]) return cal.dl[d0];
+  let d = d0;
+  for (let g = 0; g < 60 && offDayKind(d, cal); g++) d = addDays(d, 1);
+  return (cal.dl[d0] = offDayKind(d, cal) ? d0 : d);
+}
+/** Năm chưa nhập ngày lễ, Tết: từ tháng 12 mà năm sau chưa có, hoặc cả năm nay lẫn năm sau chưa có; đủ rồi → 0 (như offDaysHealth_) */
+export function offYearMissing(cal, today) {
+  const y = Number(today.slice(0, 4));
+  const has = (yy) => Object.keys(cal.dates).some((d) => d.slice(0, 4) === String(yy));
+  return !has(y + 1) && (today.slice(5, 7) === '12' || !has(y)) ? (has(y) ? y + 1 : y) : 0;
+}
+
 /** Hồ sơ (khoảng [period_from, period_to]) có phủ kỳ p không: giao nhau là có */
 export function covers(r, p) { return String(r.period_from) <= p.to && String(r.period_to) >= p.from; }
 
@@ -141,10 +189,10 @@ export function countInfo(it, startSetting = '', { today = '', sources = '' } = 
 }
 
 /**
- * Ô của một kỳ p: {key, from, to, st, recs, pend, ev} — st OK · PEND · NA (không tính / trước ngày bắt đầu) · LATE · DUE.
+ * Ô của một kỳ p: {key, from, to, st, recs, pend, ev} — st OK · PEND · NA (không tính / trước ngày bắt đầu) · OFF (kỳ nghỉ) · LATE · DUE.
  * evs: ngày có hồ sơ từ M&E / Checksheet của biểu (dòng EVIDENCE: period_from, period_to, count, last_date, source).
  */
-export function periodCell(p, recs, pending, { counted, start, today, grace = 3, evs = [] }) {
+export function periodCell(p, recs, pending, { counted, start, today, grace = 3, evs = [], cal = null }) {
   const hit = recs.filter((r) => covers(r, p));
   const pend = pending.filter((r) => covers(r, p));
   const ev = evs.filter((e) => Number(e.count) > 0 && covers(e, p));
@@ -152,7 +200,8 @@ export function periodCell(p, recs, pending, { counted, start, today, grace = 3,
   if (hit.length || ev.length) st = 'OK';
   else if (pend.length) st = 'PEND';
   else if (!counted || p.to < start) st = 'NA';
-  else st = addDays(p.to, grace) < today ? 'LATE' : 'DUE';
+  else if (periodOff(p, cal)) st = 'OFF';
+  else st = recordDeadline(p.to, grace, cal) < today ? 'LATE' : 'DUE';
   return { key: p.key, from: p.from, to: p.to, st, recs: hit, pend, ev };
 }
 
@@ -160,10 +209,11 @@ export function periodCell(p, recs, pending, { counted, start, today, grace = 3,
  * Tình trạng hồ sơ của một biểu (như itemRecordStatus_ của máy chủ), thêm PEND = có hồ sơ đang chờ gửi trên máy này.
  * recs: hồ sơ SUBMITTED của biểu; pending: hồ sơ trong hàng chờ ({period_from, period_to}); evidence: dòng EVIDENCE của biểu;
  * sources: app đã nối ("ME,CS"). Trả {type, counted, reason, start, src, cells:[{key, from, to, st, recs, pend, ev}], due_key, due_st,
- * overdue, late_n, last_date, count, ev_n}. st: OK ✓ đúng hạn · PEND ✓ chờ gửi · LATE ! quá hạn · DUE – chưa tới hạn · NA không tính.
+ * overdue, late_n, last_date, count, ev_n}. st: OK ✓ đúng hạn · PEND ✓ chờ gửi · LATE ! quá hạn · DUE – chưa tới hạn · NA không tính ·
+ * OFF ngày nghỉ. cal: lịch nghỉ (offCal). due_key = kỳ mới nhất đã quá hạn chót, bỏ qua kỳ nghỉ chưa có hồ sơ.
  * count = số hồ sơ + số lượt từ app kia (ev_n).
  */
-export function itemRecordStatus(it, recs, { today, grace = 3, startSetting = '', n = 12, pending = [], evidence = [], sources = '' } = {}) {
+export function itemRecordStatus(it, recs, { today, grace = 3, startSetting = '', n = 12, pending = [], evidence = [], sources = '', cal = null } = {}) {
   const { type, counted, reason, start, src } = countInfo(it, startSetting, { today, sources });
   const evs = evidence.filter((e) => Number(e.count) > 0);
   let last = '', evN = 0;
@@ -171,18 +221,19 @@ export function itemRecordStatus(it, recs, { today, grace = 3, startSetting = ''
   for (const e of evs) { const d = String(e.last_date || ''); if (d > last) last = d; evN += Number(e.count) || 0; }
   const out = { type, counted, reason, start, src, cells: [], due_key: '', due_st: '', overdue: false, late_n: 0, last_date: last, count: recs.length + evN, ev_n: evN, pend_n: pending.length };
   if (type === 'EVENT') return out;
-  const cellOf = (p) => periodCell(p, recs, pending, { counted, start, today, grace, evs });
+  const cellOf = (p) => periodCell(p, recs, pending, { counted, start, today, grace, evs, cal });
   for (const p of lastPeriods(type, today, n)) {
     const c = cellOf(p);
     if (c.st === 'LATE') out.late_n++;
     out.cells.push(c);
   }
   if (counted) {
-    let p = periodOf(type, today);
-    for (let g = 0; g < 800 && p && !(addDays(p.to, grace) < today); g++) p = prevPeriod(type, p);
+    let p = periodOf(type, today), g = 0, ds = '';
+    for (; g < 800 && p && !(recordDeadline(p.to, grace, cal) < today); g++) p = prevPeriod(type, p);
+    for (; g < 800 && p && p.to >= start && (ds = cellOf(p).st) === 'OFF'; g++) p = prevPeriod(type, p);
     if (p && p.to >= start) {
       out.due_key = p.key;
-      out.due_st = cellOf(p).st;
+      out.due_st = ds;
       out.overdue = out.due_st === 'LATE';
     }
   }
@@ -212,12 +263,12 @@ export function mondayOf(iso) {
  * entries: [{it, recs, pending, evidence}] (recs: hồ sơ SUBMITTED của biểu; pending: hồ sơ chờ gửi trên máy; evidence: ngày có hồ sơ
  * từ M&E / Checksheet). sources: app đã nối ("ME,CS").
  * Trả {mon, sun, days: [7 ngày], daily: [{it, info, cells: [7 ô]}], agenda: [{date, list: [{it, info, cell, carry, deadline}]}]}.
- * - Biểu hằng ngày: 7 ô Thứ Hai … Chủ nhật (ô trước ngày bắt đầu tính là NA); biểu không có ô nào được tính thì bỏ.
+ * - Biểu hằng ngày: 7 ô Thứ Hai … Chủ nhật (ô trước ngày bắt đầu tính là NA, ngày nghỉ là OFF); biểu không có ô nào được tính thì bỏ.
  * - Kỳ khác (tuần, tháng, quý, nửa năm, năm): hiện ở ngày kết thúc kỳ nếu ngày đó trong tuần; kỳ đã kết thúc trước tuần mà hạn chót
- *   (ngày kết thúc + số ngày cho phép trễ) rơi vào tuần và còn thiếu hồ sơ → hiện ở ngày hạn chót (carry). Kỳ trước ngày bắt đầu tính bỏ qua.
+ *   (recordDeadline) rơi vào tuần và còn thiếu hồ sơ → hiện ở ngày hạn chót (carry). Kỳ trước ngày bắt đầu tính, kỳ nghỉ bỏ qua.
  * - Biểu khi phát sinh không có hạn, không hiện.
  */
-export function weekAgenda(entries, { mon, today, grace = 3, startSetting = '', sources = '' }) {
+export function weekAgenda(entries, { mon, today, grace = 3, startSetting = '', sources = '', cal = null }) {
   const days = [];
   for (let i = 0; i < 7; i++) days.push(addDays(mon, i));
   const sun = days[6];
@@ -226,18 +277,17 @@ export function weekAgenda(entries, { mon, today, grace = 3, startSetting = '', 
   for (const { it, recs = [], pending = [], evidence = [] } of entries) {
     const info = countInfo(it, startSetting, { today, sources });
     if (!info.counted || info.type === 'EVENT') continue;
-    const o = { counted: true, start: info.start, today, grace, evs: evidence.filter((e) => Number(e.count) > 0) };
+    const o = { counted: true, start: info.start, today, grace, cal, evs: evidence.filter((e) => Number(e.count) > 0) };
     if (info.type === 'DAY') {
       const cells = days.map((d) => periodCell(periodOf('DAY', d), recs, pending, o));
       if (cells.some((c) => c.st !== 'NA')) daily.push({ it, info, cells });
       continue;
     }
-    const lo = addDays(mon, -grace);
-    for (let p = periodOf(info.type, sun), g = 0; p && p.to >= lo && g < 60; p = prevPeriod(info.type, p), g++) {
+    for (let p = periodOf(info.type, sun), g = 0; p && recordDeadline(p.to, grace, cal) >= mon && g < 60; p = prevPeriod(info.type, p), g++) {
       if (p.to > sun) continue;
       const cell = periodCell(p, recs, pending, o);
-      if (cell.st === 'NA') continue;
-      const deadline = addDays(p.to, grace);
+      if (cell.st === 'NA' || cell.st === 'OFF') continue;
+      const deadline = recordDeadline(p.to, grace, cal);
       if (p.to >= mon) byDay.get(p.to).push({ it, info, cell, carry: false, deadline });
       else if (deadline >= mon && deadline <= sun && (cell.st === 'DUE' || cell.st === 'LATE')) byDay.get(deadline).push({ it, info, cell, carry: true, deadline });
     }

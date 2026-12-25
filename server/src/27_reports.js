@@ -298,7 +298,7 @@ function reportCatalog_(ctx, f, today) {
 
 /**
  * Ô của một biểu trong một cột (tháng/quý): gom các kỳ của biểu rơi vào cột (kỳ gán vào cột chứa ngày kết thúc kỳ; kỳ kết thúc sau
- * khoảng báo cáo gán vào cột cuối). Không tính kỳ bắt đầu sau hôm nay và kỳ NA. Trả {t: chữ trong ô, s: OK | LATE | DUE | ''}.
+ * khoảng báo cáo gán vào cột cuối). Không tính kỳ bắt đầu sau hôm nay, kỳ NA và kỳ nghỉ (OFF, d4.17). Trả {t: chữ trong ô, s: OK | LATE | DUE | ''}.
  */
 function reportCellText_(n, ok, late) {
   if (!n) return { t: '', s: '' };
@@ -319,6 +319,8 @@ function reportRecords_(ctx, f, today) {
   var grace = graceDays_();
   var startSet = String(setting_('records_start_date') || '');
   var srcs = evidenceSources_();
+  var cal = offCal_();
+  var offN = 0;
   var recsBy = {}, evBy = {};
   if (sheetExists_('Records')) readCols_('Records', RECORD_STATUS_COLS_).forEach(function (r) { if (!r.archived_at && r.status === 'SUBMITTED') (recsBy[r.item_id] = recsBy[r.item_id] || []).push(r); });
   if (sheetExists_('Evidence')) readRows_('Evidence').forEach(function (e) { if (!e.archived_at && Number(e.count) > 0) (evBy[e.item_id] = evBy[e.item_id] || []).push(e); });
@@ -352,8 +354,9 @@ function reportRecords_(ctx, f, today) {
       var p = periodOf_(ci.type, rangeFrom);
       for (var g = 0; p && p.from <= rangeTo && g < 800; g++) {
         if (p.from <= today) {
-          var s = periodCellState_(p, recs, evs, ci.counted, ci.start, today, grace);
-          if (s !== 'NA') {
+          var s = periodCellState_(p, recs, evs, ci.counted, ci.start, today, grace, cal);
+          if (s === 'OFF') offN++;
+          if (s !== 'NA' && s !== 'OFF') {
             var k = colOf(p.to < rangeTo ? p.to : rangeTo);
             if (k >= 0) {
               acc[k].n++;
@@ -394,7 +397,7 @@ function reportRecords_(ctx, f, today) {
   return {
     data: {
       grain: grain, cols: cols.map(function (c) { return { key: c.key, from: c.from, to: c.to }; }), from: rangeFrom, to: rangeTo,
-      depts: depts, totals: tot, not_counted: notCounted, grace: grace
+      depts: depts, totals: tot, not_counted: notCounted, grace: grace, off_n: offN
     },
     rows: rows.length,
     tiles: [

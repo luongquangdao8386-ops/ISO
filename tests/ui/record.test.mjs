@@ -66,7 +66,7 @@ test('iPhone: quét tem → Nộp hồ sơ; mất mạng vẫn lưu khoảng ng�
     await page.waitForSelector('#item-records .rg-cells .rg-cell');
     const cls = await page.$$eval('#item-records .rg-cells .rg-cell', (bs) => bs.map((b) => b.className.replace(/.*c-/, '')));
     assert.equal(cls.length, 12);
-    assert.deepEqual(cls.slice(-4), ['DUE', 'DUE', 'DUE', 'DUE']);
+    assert.deepEqual(cls.slice(-4), ['OFF', 'DUE', 'DUE', 'DUE']); // 08/11 Chủ nhật (d4.17)
     assert.equal(cls[0], 'LATE');
     await page.locator('.scan-banner a', { hasText: 'Nộp hồ sơ' }).click();
     await page.waitForSelector('form.rec-form');
@@ -170,7 +170,7 @@ test('web: bảng kỳ theo bộ phận (✓ ! –, biểu tuần/khi phát sinh
     await page.waitForSelector('.rg .rg-row');
     // Chỉ biểu của SX + Ban ISO; dòng BM-SX-02-01: 31/10 quá hạn, 01–07/11 ✓, 08–11/11 chưa tới hạn
     const st = await cellStates(page, 'BM-SX-02-01');
-    assert.deepEqual(st, ['LATE', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'DUE', 'DUE', 'DUE', 'DUE']);
+    assert.deepEqual(st, ['LATE', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OFF', 'DUE', 'DUE', 'DUE']); // 01/11 Chủ nhật có hồ sơ vẫn ✓, 08/11 nghỉ
     const codes = await page.$$eval('.rg-row .code', (xs) => xs.map((x) => x.textContent.trim()));
     assert.ok(codes.every((c) => /^(BM|QT)-(SX|ISO)-/.test(c)), codes.join(','));
     assert.ok(await page.locator('.rg-sec h2', { hasText: 'Khi phát sinh' }).count() >= 0);
@@ -195,7 +195,7 @@ test('web: bảng kỳ theo bộ phận (✓ ! –, biểu tuần/khi phát sinh
     await go(page, '#/records');
     await page.waitForSelector('.rg .rg-row');
     const st2 = await cellStates(page, 'BM-SX-02-01');
-    assert.deepEqual(st2.slice(1, 8), ['LATE', 'LATE', 'LATE', 'LATE', 'LATE', 'LATE', 'LATE']);
+    assert.deepEqual(st2.slice(1, 8), ['OFF', 'LATE', 'LATE', 'LATE', 'LATE', 'LATE', 'LATE']); // 01/11 Chủ nhật
   } finally { await app.close(); }
   // Người nộp: Chờ bạn xử lý có hồ sơ bị trả lại → Nộp lại cùng khoảng ngày
   const app2 = await openApp({ env, now: NOW, ...IPHONE });

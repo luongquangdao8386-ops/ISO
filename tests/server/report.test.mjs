@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, uuid, OWNER_PIN, fakePngB64 } from '../helpers.mjs';
-import { periodOf, countInfo, periodCell, addDays } from '../../js/periods.js';
+import { periodOf, countInfo, periodCell, addDays, offCal } from '../../js/periods.js';
 import { coverageRows } from '../../js/coverage.js';
 
 const NOW = '2026-11-12T09:00:00+07:00'; // Thứ Năm
@@ -103,7 +103,7 @@ test('Danh mục tài liệu hiện hành: chỉ ●, % ban hành = ● / (tổn
 });
 
 /** Ô báo cáo theo đúng quy tắc của bảng kỳ trong app (js/periods.js) — đối chiếu với máy chủ */
-function expectedCells(it, recs, rep, { today, grace, startSetting = '' }) {
+function expectedCells(it, recs, rep, { today, grace, startSetting = '', cal = null }) {
   const d = rep.data;
   const info = countInfo(it, startSetting, { today });
   const from = d.from, to = d.to;
@@ -112,8 +112,8 @@ function expectedCells(it, recs, rep, { today, grace, startSetting = '' }) {
   const acc = cols.map(() => ({ n: 0, ok: 0, late: 0 }));
   for (let p = periodOf(info.type, from); p && p.from <= to; p = periodOf(info.type, addDays(p.to, 1))) {
     if (p.from > today) continue;
-    const c = periodCell(p, recs, [], { counted: info.counted, start: info.start, today, grace, evs: [] });
-    if (c.st === 'NA') continue;
+    const c = periodCell(p, recs, [], { counted: info.counted, start: info.start, today, grace, evs: [], cal });
+    if (c.st === 'NA' || c.st === 'OFF') continue;
     const k = colOf(p.to < to ? p.to : to);
     acc[k].n++;
     if (c.st === 'OK') acc[k].ok++; else if (c.st === 'LATE') acc[k].late++;
@@ -138,20 +138,21 @@ test('Tình trạng hồ sơ: ô tháng / quý khớp bảng kỳ của app (js/
   const rep = r.data.report;
   assert.deepEqual(rep.data.cols.map((c) => c.key), ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
   const today = '2026-11-12', grace = 3;
+  const cal = offCal(env.g.settings_());
   const recs = env.rows('Records').filter((x) => x.status === 'SUBMITTED');
   const rows = rep.data.depts.flatMap((d) => d.rows);
   let checked = 0;
   for (const row of rows) {
     if (row.type === 'EVENT') continue;
     const it = env.rows('Items').find((x) => x.item_id === row.item_id);
-    const exp = expectedCells(it, recs.filter((x) => x.item_id === it.item_id), rep, { today, grace });
+    const exp = expectedCells(it, recs.filter((x) => x.item_id === it.item_id), rep, { today, grace, cal });
     assert.deepEqual(row.cells.map((c) => c.t), exp, row.code);
     checked++;
   }
   assert.ok(checked >= 5);
   const sx = rows.find((x) => x.code === 'BM-SX-01-01');
   assert.equal(sx.cells[4].t, '31/31'); assert.equal(sx.cells[4].s, 'OK');
-  assert.equal(sx.cells[5].t, '! 2/12'); assert.equal(sx.cells[5].s, 'LATE'); // 1–8/11 quá hạn (trừ 3, 4), 9–12/11 chưa tới hạn
+  assert.equal(sx.cells[5].t, '! 2/10'); assert.equal(sx.cells[5].s, 'LATE'); // 2–7/11 quá hạn (trừ 3, 4), 9–12/11 chưa tới hạn; Chủ nhật 1, 8/11 không tính
   const cl = rows.find((x) => x.code === 'BM-CL-01-01');
   assert.deepEqual(cl.cells.map((c) => c.t), ['!', '!', '!', '✓', '!', '–']);
   assert.equal(cl.rate, 20);
@@ -174,7 +175,7 @@ test('Tình trạng hồ sơ: ô tháng / quý khớp bảng kỳ của app (js/
   for (const row of q.data.report.data.depts.flatMap((d) => d.rows)) {
     if (row.type === 'EVENT') continue;
     const it = env.rows('Items').find((x) => x.item_id === row.item_id);
-    assert.deepEqual(row.cells.map((c) => c.t), expectedCells(it, recs.filter((x) => x.item_id === it.item_id), q.data.report, { today, grace }), row.code);
+    assert.deepEqual(row.cells.map((c) => c.t), expectedCells(it, recs.filter((x) => x.item_id === it.item_id), q.data.report, { today, grace, cal }), row.code);
   }
   // Trả lại hồ sơ tháng 9 của biểu tháng → ô 09/2026 thành quá hạn
   const rec = env.rows('Records').find((x) => x.item_id === cl.item_id);

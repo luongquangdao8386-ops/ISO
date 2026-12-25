@@ -143,8 +143,7 @@ function mailDesired_(mc, opts) {
       var a = all.items[it.item_id];
       if (!a || a[6] !== 'L') return;
       var s = expandRecordStatus_(it, a, all.today, all.n);
-      var cell = s.cells.filter(function (c) { return c.key === s.due_key; })[0];
-      var deadline = cell ? addDaysIso_(cell.to, all.grace) : '';
+      var deadline = s.due_to ? recordDeadline_(s.due_to, all.grace, offCal_()) : '';
       var d = mc.depts[it.dept_code];
       var head = d && d.head_user_id ? mc.byId[d.head_user_id] : null;
       var to = head && head.active ? [head.user_id] : mc.secretaries.map(function (u) { return u.user_id; });

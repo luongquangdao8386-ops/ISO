@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, uuid, OWNER_PIN } from '../helpers.mjs';
-import { itemRecordStatus, evidenceFrom } from '../../js/periods.js';
+import { itemRecordStatus, evidenceFrom, offCal } from '../../js/periods.js';
 import { ME_URL, CS_URL, ME_KEY, CS_KEY, fakeApps, daysBetween } from '../feed-mock.mjs';
 
 const NOW = '2026-11-11T08:00:00+07:00'; // Thứ Tư
@@ -67,7 +67,7 @@ function assertSameAsClient(env, owner) {
     const it = items.find((x) => x.item_id === s.item_id);
     const c = itemRecordStatus(it, recs.filter((r) => r.item_id === it.item_id), {
       today: srv.data.today, grace: boot.settings.record_grace_days, startSetting: boot.settings.records_start_date || '',
-      evidence: evs.filter((e) => e.item_id === it.item_id), sources: boot.settings.evidence_sources
+      evidence: evs.filter((e) => e.item_id === it.item_id), sources: boot.settings.evidence_sources, cal: offCal(boot.settings)
     });
     const pick = (o) => ({ type: o.type, counted: o.counted, reason: o.reason, start: o.start, src: o.src, cells: o.cells.map((x) => x.key + ':' + x.st).join(','),
       due: o.due_key + ':' + o.due_st, overdue: o.overdue, late_n: o.late_n, last: o.last_date, count: o.count });

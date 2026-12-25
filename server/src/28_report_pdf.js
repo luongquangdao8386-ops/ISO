@@ -179,6 +179,7 @@ function layoutRecords_(snap) {
   });
   var nc = d.not_counted || {};
   var notes = [lab_('rpt.legend.records', { G: d.grace })];
+  if (d.off_n) notes.push(lab_('rpt.note.off_days'));
   if (nc.NOT_ISSUED || nc.NA || nc.FROM_APP || nc.NO_START) {
     notes.push(lab_('rpt.note.not_counted', { A: nc.NOT_ISSUED || 0, B: nc.NA || 0, C: nc.FROM_APP || 0, D: nc.NO_START || 0 }));
   }

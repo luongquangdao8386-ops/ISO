@@ -106,15 +106,75 @@ function recordCountInfo_(it, startSetting, today, srcs) {
   return { type: type, counted: !reason, reason: reason, start: start, src: live ? src : '' };
 }
 
+/* ---------------- Lịch ngày nghỉ (d4.17) — giống hệt offCal, offDayKind, periodOff, recordDeadline trong js/periods.js ---------------- */
+
+/** Lịch nghỉ từ Settings: {wd: {1..7: true}, dates: {'YYYY-MM-DD': 'HOLIDAY' | 'TET'}}; off_weekdays "7" = Chủ nhật (1 = Thứ Hai) */
+function offCal_() {
+  var wdRaw = setting_('off_weekdays'), dRaw = setting_('off_dates_json');
+  var sig = String(wdRaw === null || wdRaw === undefined ? '' : wdRaw) + '|' + JSON.stringify(dRaw || []);
+  if (offCal_.memo && offCal_.memo.sig === sig) return offCal_.memo;
+  var cal = { sig: sig, wd: {}, dates: {}, dl: {} };
+  String(wdRaw === null || wdRaw === undefined ? '' : wdRaw).split(',').forEach(function (x) {
+    var n = Number(String(x).trim());
+    if (n >= 1 && n <= 7 && Math.floor(n) === n) cal.wd[n] = true;
+  });
+  (Array.isArray(dRaw) ? dRaw : []).forEach(function (o) {
+    if (o && isDateStr_(String(o.d)) && OFF_DATE_KINDS_.indexOf(o.t) >= 0) cal.dates[String(o.d)] = o.t;
+  });
+  offCal_.memo = cal;
+  return cal;
+}
+
+/** Loại ngày nghỉ: 'TET' | 'HOLIDAY' | 'WEEKLY' | '' (ngày làm việc); lễ / Tết ưu tiên hơn nghỉ hằng tuần */
+function offDayKind_(iso, cal) {
+  if (!cal) return '';
+  if (cal.dates[iso]) return cal.dates[iso];
+  return cal.wd[new Date(iso + 'T00:00:00Z').getUTCDay() || 7] ? 'WEEKLY' : '';
+}
+
+/** Mọi ngày của kỳ đều nghỉ (ngày nghỉ; tuần nghỉ Tết trọn tuần) → không phải nộp */
+function periodOff_(p, cal) {
+  if (!cal) return false;
+  for (var d = p.from, g = 0; d <= p.to && g < 400; g++) {
+    if (!offDayKind_(d, cal)) return false;
+    d = addDaysIso_(d, 1);
+  }
+  return true;
+}
+
+/** Hạn chót nộp của kỳ kết thúc ngày `to`: sau số ngày cho phép trễ; rơi vào ngày nghỉ thì dời tới ngày làm việc kế tiếp */
+function recordDeadline_(to, grace, cal) {
+  var d0 = addDaysIso_(to, grace);
+  if (!cal) return d0;
+  if (cal.dl[d0]) return cal.dl[d0];
+  var d = d0;
+  for (var g = 0; g < 60 && offDayKind_(d, cal); g++) d = addDaysIso_(d, 1);
+  return (cal.dl[d0] = offDayKind_(d, cal) ? d0 : d);
+}
+
+/** Tóm tắt lịch nghỉ cho Trạng thái hệ thống: {ok, value, note}. Báo vàng từ tháng 12 khi năm sau chưa nhập, hoặc cả năm nay chưa nhập */
+function offDaysHealth_(today) {
+  var cal = offCal_();
+  var y = Number(today.slice(0, 4));
+  var cnt = function (yy) { return Object.keys(cal.dates).filter(function (d) { return d.slice(0, 4) === String(yy); }).length; };
+  var miss = !cnt(y + 1) && (today.slice(5, 7) === '12' || !cnt(y)) ? (cnt(y) ? y + 1 : y) : 0;
+  var wd = [1, 2, 3, 4, 5, 6, 7].filter(function (n) { return cal.wd[n]; }).map(function (n) { return LABELS['weekday.' + n][0]; });
+  return {
+    ok: !miss, value: 'Nghỉ hằng tuần: ' + (wd.join(', ') || 'không') + ' · lễ, Tết ' + y + ': ' + cnt(y) + ' ngày · ' + (y + 1) + ': ' + cnt(y + 1) + ' ngày',
+    note: miss ? 'Chưa nhập ngày lễ, Tết năm ' + miss + ' — Tài khoản → Quản trị → Lịch ngày nghỉ' : ''
+  };
+}
+
 /**
  * Tình trạng hồ sơ của một biểu: n kỳ gần nhất (cũ → mới) và kỳ "đến hạn xét" gần nhất.
  * recs: hồ sơ SUBMITTED của biểu; evs: dòng Evidence (ngày có hồ sơ từ M&E / Checksheet) của biểu; srcs: app đã nối {ME, CS}.
- * Trả {type, counted, reason, start, src, cells:[{key, from, to, st}], due_key, due_st, overdue, late_n, last_date, count}.
+ * Trả {type, counted, reason, start, src, cells:[{key, from, to, st}], due_key, due_to, due_st, overdue, late_n, last_date, count}.
  * Ô OK khi có hồ sơ giao với kỳ hoặc dòng Evidence (số lượt > 0) giao với kỳ. count = số hồ sơ + số lượt từ app kia.
- * Kỳ "đến hạn xét" = kỳ mới nhất đã kết thúc quá số ngày cho phép trễ; Quá hạn ở đó → biểu tính là "hồ sơ quá hạn" ở trang chủ.
+ * Kỳ "đến hạn xét" = kỳ mới nhất đã quá hạn chót, bỏ qua kỳ nghỉ chưa có hồ sơ (d4.17: sau Tết vẫn xét ngày làm việc cuối trước Tết);
+ * Quá hạn ở đó → biểu tính là "hồ sơ quá hạn" ở trang chủ. cal: lịch nghỉ (offCal_), không có = không ngày nào nghỉ.
  * Giống hệt itemRecordStatus() trong js/periods.js.
  */
-function itemRecordStatus_(it, recs, today, grace, startSetting, n, evs, srcs) {
+function itemRecordStatus_(it, recs, today, grace, startSetting, n, evs, srcs, cal) {
   evs = evs || [];
   var ci = recordCountInfo_(it, startSetting, today, srcs);
   var type = ci.type, counted = ci.counted, start = ci.start;
@@ -126,20 +186,23 @@ function itemRecordStatus_(it, recs, today, grace, startSetting, n, evs, srcs) {
     if (d > last) last = d;
   });
   evs.forEach(function (e) { var d = String(e.last_date || ''); if (d > last) last = d; cnt += Number(e.count) || 0; });
-  var out = { type: type, counted: counted, reason: ci.reason, start: start, src: ci.src, cells: [], due_key: '', due_st: '', overdue: false, late_n: 0, last_date: last, count: cnt };
+  var out = { type: type, counted: counted, reason: ci.reason, start: start, src: ci.src, cells: [], due_key: '', due_to: '', due_st: '', overdue: false, late_n: 0, last_date: last, count: cnt };
   if (type === 'EVENT') return out;
-  var cellState = function (p) { return periodCellState_(p, recs, evs, counted, start, today, grace); };
+  var cellState = function (p) { return periodCellState_(p, recs, evs, counted, start, today, grace, cal); };
   lastPeriods_(type, today, n).forEach(function (p) {
     var s = cellState(p);
     if (s === 'LATE') out.late_n++;
     out.cells.push({ key: p.key, from: p.from, to: p.to, st: s });
   });
   if (counted) {
-    var p = periodOf_(type, today);
-    for (var g = 0; g < 800 && p && !(addDaysIso_(p.to, grace) < today); g++) p = periodOf_(type, addDaysIso_(p.from, -1));
+    var p = periodOf_(type, today), g = 0;
+    for (; g < 800 && p && !(recordDeadline_(p.to, grace, cal) < today); g++) p = periodOf_(type, addDaysIso_(p.from, -1));
+    var ds = '';
+    for (; g < 800 && p && p.to >= start && (ds = cellState(p)) === 'OFF'; g++) p = periodOf_(type, addDaysIso_(p.from, -1));
     if (p && p.to >= start) {
       out.due_key = p.key;
-      out.due_st = cellState(p);
+      out.due_to = p.to;
+      out.due_st = ds;
       out.overdue = out.due_st === 'LATE';
     }
   }
@@ -148,14 +211,16 @@ function itemRecordStatus_(it, recs, today, grace, startSetting, n, evs, srcs) {
 
 /**
  * Tình trạng một kỳ p = {from, to} của biểu: OK khi có hồ sơ SUBMITTED hoặc dòng Evidence (số lượt > 0) giao với kỳ;
- * NA khi biểu không tính hoặc kỳ kết thúc trước ngày bắt đầu tính; LATE khi kỳ kết thúc quá số ngày cho phép trễ; còn lại DUE.
+ * NA khi biểu không tính hoặc kỳ kết thúc trước ngày bắt đầu tính; OFF khi mọi ngày của kỳ là ngày nghỉ (d4.17); LATE khi đã qua hạn
+ * chót (recordDeadline_); còn lại DUE.
  * Dùng chung cho bảng kỳ (itemRecordStatus_) và báo cáo tình trạng hồ sơ (27_reports.js). Giống periodCell() trong js/periods.js.
  */
-function periodCellState_(p, recs, evs, counted, start, today, grace) {
+function periodCellState_(p, recs, evs, counted, start, today, grace, cal) {
   for (var i = 0; i < recs.length; i++) if (String(recs[i].period_from) <= p.to && String(recs[i].period_to) >= p.from) return 'OK';
   for (var j = 0; j < evs.length; j++) if (Number(evs[j].count) > 0 && String(evs[j].period_from) <= p.to && String(evs[j].period_to) >= p.from) return 'OK';
   if (!counted || p.to < start) return 'NA';
-  return addDaysIso_(p.to, grace) < today ? 'LATE' : 'DUE';
+  if (periodOff_(p, cal)) return 'OFF';
+  return recordDeadline_(p.to, grace, cal) < today ? 'LATE' : 'DUE';
 }
 
 function graceDays_() {
@@ -269,12 +334,12 @@ function recordReturn_(ctx) {
 
 /** Cột đủ để tính tình trạng (bảng lớn chỉ đọc các cột này) */
 var RECORD_STATUS_COLS_ = ['item_id', 'status', 'period_from', 'period_to', 'record_date', 'archived_at'];
-var CELL_FROM_CODE_ = { O: 'OK', L: 'LATE', D: 'DUE', N: 'NA' };
+var CELL_FROM_CODE_ = { O: 'OK', L: 'LATE', D: 'DUE', N: 'NA', F: 'OFF' };
 
 /**
  * Tình trạng hồ sơ của mọi biểu, gọn để đệm: {today, grace, start_setting, sources, n, items: {item_id: [type, counted, reason, start,
- * chuỗi ô (O L D N, cũ → mới), due_key, due_st, late_n, last_date, count, src]}}. Khóa đệm theo phiên bản bảng Items/Records/Evidence,
- * hôm nay, số ngày cho phép trễ, ngày bắt đầu tính, app đã nối → không bao giờ trả số cũ sau khi có ghi; hết hạn sau
+ * chuỗi ô (O L D N F, cũ → mới), due_key, due_st, late_n, last_date, count, src, due_to]}}. Khóa đệm theo phiên bản bảng
+ * Items/Records/Evidence, hôm nay, số ngày cho phép trễ, ngày bắt đầu tính, app đã nối, lịch nghỉ → không bao giờ trả số cũ sau khi có ghi; hết hạn sau
  * record_status_cache_seconds.
  */
 function recordStatusAll_() {
@@ -284,10 +349,11 @@ function recordStatusAll_() {
   var startSet = String(setting_('records_start_date') || '');
   var srcs = evidenceSources_();
   var srcStr = evidenceSourcesStr_(srcs);
+  var cal = offCal_();
   var n = 12;
-  var key = 'rs2:' + (sysProps_().dataset_epoch || '') + ':' + Number(stateGet_(st, 'table_rev.Records', 0)) + ':' +
+  var key = 'rs3:' + (sysProps_().dataset_epoch || '') + ':' + Number(stateGet_(st, 'table_rev.Records', 0)) + ':' +
     Number(stateGet_(st, 'table_rev.Items', 0)) + ':' + Number(stateGet_(st, 'table_rev.Evidence', 0)) + ':' + today + ':' + grace + ':' +
-    startSet + ':' + srcStr + ':' + (st.map.schema_version || '');
+    startSet + ':' + srcStr + ':' + (st.map.schema_version || '') + ':' + Utilities.base64EncodeWebSafe(sha256_(cal.sig)).slice(0, 16);
   var c = cache_();
   try { var hit = c.get(key); if (hit) return JSON.parse(hit); } catch (e) { /* tính lại */ }
   var hasRec = sheetExists_('Records'), hasEv = sheetExists_('Evidence');
@@ -308,9 +374,9 @@ function recordStatusAll_() {
   var out = { today: today, grace: grace, start_setting: startSet, sources: srcStr, n: n, items: {} };
   tc.rows('Items').forEach(function (it) {
     if (it.archived_at) return;
-    var s = itemRecordStatus_(it, byItem[it.item_id] || [], today, grace, startSet, n, evByItem[it.item_id] || [], srcs);
+    var s = itemRecordStatus_(it, byItem[it.item_id] || [], today, grace, startSet, n, evByItem[it.item_id] || [], srcs, cal);
     out.items[it.item_id] = [s.type, s.counted ? 1 : 0, s.reason, s.start, s.cells.map(function (x) { return CELL_CODES_[x.st]; }).join(''),
-      s.due_key, s.due_st ? CELL_CODES_[s.due_st] : '', s.late_n, s.last_date, s.count, s.src];
+      s.due_key, s.due_st ? CELL_CODES_[s.due_st] : '', s.late_n, s.last_date, s.count, s.src, s.due_to];
   });
   try {
     var ttl = Math.max(60, Math.min(21600, Number(setting_('record_status_cache_seconds')) || 300));
@@ -328,7 +394,8 @@ function expandRecordStatus_(it, a, today, n) {
   }
   return {
     item_id: it.item_id, code: it.code, dept_code: it.dept_code, type: a[0], counted: !!a[1], reason: a[2], start: a[3], cells: cells,
-    due_key: a[5], due_st: a[6] ? CELL_FROM_CODE_[a[6]] : '', overdue: a[6] === 'L', late_n: a[7], last_date: a[8], count: a[9], src: a[10] || ''
+    due_key: a[5], due_st: a[6] ? CELL_FROM_CODE_[a[6]] : '', overdue: a[6] === 'L', late_n: a[7], last_date: a[8], count: a[9], src: a[10] || '',
+    due_to: a[11] || ''
   };
 }
 

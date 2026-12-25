@@ -2,7 +2,7 @@
 // phạm vi bộ phận, ngày theo máy chủ, tiện ích danh mục (tình trạng ○ ◐ ● ✕, nơi làm, kỳ hồ sơ)
 import { session, todayVN, nameText, L, bi } from './core.js';
 import { getRecords, getMeta, KEY, queueItems } from './sync.js';
-import { itemRecordStatus, periodTypeFromDays, weekAgenda, mondayOf, parseSources } from './periods.js';
+import { itemRecordStatus, periodTypeFromDays, weekAgenda, mondayOf, parseSources, offCal } from './periods.js';
 
 export { KEY };
 
@@ -328,7 +328,7 @@ function dayMemo() {
 
 /**
  * Đầu vào tính tình trạng hồ sơ (bảng kỳ, lịch tuần): hồ sơ SUBMITTED theo biểu, hồ sơ chờ gửi, ngày có hồ sơ từ M&E / Checksheet
- * (EVIDENCE, Đợt 2) theo biểu, {today, grace, startSetting, sources}.
+ * (EVIDENCE, Đợt 2) theo biểu, {today, grace, startSetting, sources, cal: lịch ngày nghỉ (d4.17)}.
  */
 async function recordInputs() {
   dayMemo();
@@ -342,7 +342,7 @@ async function recordInputs() {
     const byItem = group((await recs('RECORD')).filter((r) => r.status === 'SUBMITTED'));
     const evByItem = group((await recs('EVIDENCE')).filter((e) => !e.archived_at && Number(e.count) > 0));
     memo.__ri = { byItem, evByItem, queued: await queuedRecords(),
-      opts: { today: today(), grace: Number(st.record_grace_days ?? 3), startSetting: st.records_start_date || '', sources: st.evidence_sources || '' } };
+      opts: { today: today(), grace: Number(st.record_grace_days ?? 3), startSetting: st.records_start_date || '', sources: st.evidence_sources || '', cal: offCal(st) } };
   }
   return memo.__ri;
 }

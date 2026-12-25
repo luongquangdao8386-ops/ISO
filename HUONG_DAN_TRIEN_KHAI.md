@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.16 (video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.17 (4.17 lịch ngày nghỉ; 4.16 video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -158,6 +158,36 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 - **Menu trái (máy tính)**: trước đi qua màn của nhóm nào là nhóm đó mở thêm, không tự gập → menu dài lại. Nay **chỉ một nhóm mở** — nhóm
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
+
+## CẬP NHẬT LÊN BẢN 4.17 (1.0.0-d4.17, Lịch ngày nghỉ) — dán Code.gs, không cần migrateSchema
+
+Biểu ghi hằng ngày không báo quá hạn vào Chủ nhật, ngày lễ và nghỉ Tết. Làm trước khi dùng thật từ 01/01/2027.
+
+**Đổi gì**
+- **Lịch có sẵn cho 2027:** nghỉ Chủ nhật; lễ 01/01, 16/04, 30/04, 01/05, 02/09, 03/09, 24/11; nghỉ Tết 01/02–14/02. Giống lịch của Checksheet.
+- **Biểu hằng ngày:** ngày nghỉ hiện **ô xám**, không có dấu !. Ngày nghỉ vẫn có hồ sơ (nộp tay, hoặc từ M&E, Checksheet) thì vẫn hiện ✓.
+- **Biểu hằng tuần:** chỉ được miễn khi cả tuần nghỉ (hai tuần Tết). **Biểu tháng, quý, năm:** vẫn phải nộp như cũ.
+- **Hạn chót rơi vào ngày nghỉ** thì dời sang ngày làm việc kế tiếp. Hồ sơ tháng 1/2027 hạn 03/02 đang nghỉ Tết → dời tới 15/02.
+- Áp dụng ở: bảng Hồ sơ, lịch tuần và số quá hạn ở Trang chủ, báo cáo Tình trạng hồ sơ, thư Gmail nhắc quá hạn.
+
+**Phải làm (sau khi Claude đã phát hành):**
+1. <https://script.google.com> → `ISO_MayChu_THAT` → `Code.gs` → Ctrl+A → xóa → mở
+   `https://raw.githubusercontent.com/luongquangdao8386-ops/ISO/main/apps-script/Code.gs` → Ctrl+A → Ctrl+C → dán → **Lưu**.
+2. **Triển khai → Quản lý các bản triển khai** → bút chì → Phiên bản: **Phiên bản mới** → Mô tả `d4.17 lich ngay nghi` → **Triển khai**. Đừng
+   dùng "Triển khai mới".
+3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.17`.
+4. **Tài khoản → Quản trị → Lịch ngày nghỉ**: xem lịch 2027 có đúng lịch công ty không. Sai ngày nào thì chọn **Nghỉ lễ**, **Nghỉ Tết** hoặc
+   **Bỏ đánh dấu**, bấm vào ngày đó → **Lưu** → nhập PIN. Nhiều ngày liền: điền hai ô ngày → **Đánh dấu cả khoảng**.
+
+**Cần biết**
+- **App Checksheet có lịch nghỉ riêng.** Đổi ngày nghỉ thì sửa ở cả hai app.
+- **Mỗi năm nhập lễ, Tết một lần.** Từ tháng 12, nếu năm sau chưa nhập thì màn Hồ sơ (chỉ Quản trị thấy) và Trạng thái hệ thống báo vàng.
+- Cột "Tình trạng hồ sơ" trong **file Excel xuất danh mục** là công thức tính theo số ngày, không biết lịch nghỉ: mở file trong Tết có thể thấy quá hạn.
+  Lấy theo app.
+- Chưa làm bước 1–2 mà mở app mới: app vẫn chạy như trước, Chủ nhật vẫn báo quá hạn; màn Lịch ngày nghỉ nhắc cập nhật máy chủ và chưa cho lưu.
+
+**Đã thử trên giả lập — không cần làm:** `tests/server/offdays.test.mjs` (11 test: tháng 1, Tết, hạn chót, báo cáo, Gmail, quyền và PIN),
+`tests/ui/offdays.test.mjs` (4 test: máy tính, iPhone, nhắc năm sau, máy chủ chưa cập nhật).
 
 ## CẬP NHẬT LÊN BẢN 4.16 (1.0.0-d4.16, Video nền màn đăng nhập và màn chờ) — dán Code.gs, không cần migrateSchema
 

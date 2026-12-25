@@ -81,7 +81,7 @@ async function statsHtml(list) {
 
 /* ---------------- Lịch tuần: hồ sơ đến hạn ---------------- */
 
-const SYM = { OK: '✓', PEND: '✓', LATE: '!', DUE: '–', NA: '' };
+const SYM = { OK: '✓', PEND: '✓', LATE: '!', DUE: '–', OFF: '', NA: '' };
 let weekOff = 0;
 let weekData = null;
 

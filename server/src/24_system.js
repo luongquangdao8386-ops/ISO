@@ -154,6 +154,18 @@ function parseSettingInput_(def, v) {
     var arr;
     try { arr = typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { throw bad(); }
     if (!Array.isArray(arr)) throw bad();
+    // Ngày lễ, nghỉ Tết (d4.17): [{d: 'YYYY-MM-DD', t: 'HOLIDAY' | 'TET'}], tối đa 400 ngày, mỗi ngày một lần, sắp theo ngày
+    if (key === 'off_dates_json') {
+      if (arr.length > 400) throw bad();
+      var seenD = {};
+      return arr.map(function (o) {
+        o = o || {};
+        var d = String(o.d || ''), t = String(o.t || '');
+        if (!isDateStr_(d) || OFF_DATE_KINDS_.indexOf(t) < 0 || seenD[d]) throw bad();
+        seenD[d] = true;
+        return { d: d, t: t };
+      }).sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    }
     return arr;
   }
   var s = trimStr_(v);
@@ -162,6 +174,14 @@ function parseSettingInput_(def, v) {
   if (key === 'min_client_version' && (!appVersionParts_(s) || cmpAppVersion_(s, SERVER_VERSION) > 0)) throw bad();
   if (key === 'records_start_date' && s && !isDateStr_(s)) throw bad();
   if (key === 'scope_depts') return normScopeDepts_(s);
+  // Ngày nghỉ hằng tuần: "7" (Chủ nhật), "6,7"… hoặc trống; nghỉ cả 7 ngày thì không biểu nào còn hạn nộp → không nhận
+  if (key === 'off_weekdays') {
+    var wds = s ? s.split(',').map(function (x) { return x.trim(); }) : [];
+    if (wds.some(function (x) { return !/^[1-7]$/.test(x); })) throw bad();
+    wds = wds.filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();
+    if (wds.length > 6) throw bad();
+    return wds.join(',');
+  }
   if (FORM_CODE_SETTINGS_.indexOf(key) >= 0 && s && !ITEM_CODE_RE_.test(s.toUpperCase().replace(/\s+/g, ''))) throw bad();
   if (FORM_CODE_SETTINGS_.indexOf(key) >= 0) return s.toUpperCase().replace(/\s+/g, '');
   if (s.length > 500) throw bad();
@@ -313,6 +333,9 @@ function healthRows_() {
   } else {
     add('records', false, 'Thiếu sheet Records', 'Chạy migrateSchema');
   }
+  // Lịch ngày nghỉ (d4.17): năm mới chưa nhập lễ, Tết thì ngày nghỉ bị báo quá hạn
+  var oh = offDaysHealth_(todayVN_());
+  add('offdays', oh.ok, oh.value, oh.note);
   // Kết nối M&E / Checksheet (2a): ngày có hồ sơ từ app kia
   EVIDENCE_SRC_LIST_.forEach(function (src) {
     var inf = linkSourceInfo_(src, st);

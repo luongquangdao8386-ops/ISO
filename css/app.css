@@ -1500,6 +1500,7 @@ a.day { display: block; text-decoration: none; color: inherit; }
 .rg-cell.c-PEND { background: #FFF8E6; border: 1px dashed var(--amber); color: var(--amber); }
 .rg-cell.c-LATE { background: #FDECEA; border-color: #F3C6C0; color: var(--red); }
 .rg-cell.c-DUE { background: #F6F8FA; color: var(--graphite); }
+.rg-cell.c-OFF { background: #DDE2E8; border-color: #CFD6DE; color: transparent; }
 .rg-cell.c-NA { background: repeating-linear-gradient(135deg, #F6F8FA 0 4px, #EEF1F4 4px 8px); color: transparent; }
 .rg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; color: var(--graphite); }
 .rg-legend span { display: inline-flex; align-items: center; gap: 4px; }
@@ -1508,6 +1509,35 @@ a.day { display: block; text-decoration: none; color: inherit; }
 .rg-dept > span { display: block; font-size: 0.8125rem; color: var(--graphite); margin-bottom: 2px; }
 .rg-item { margin: 4px 0; }
 .rg-item .rg-ticks { margin-bottom: 2px; }
+
+/* Lịch ngày nghỉ (d4.17) */
+.od-wd { flex-wrap: wrap; gap: 6px 14px; }
+.od-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.od-head h2 { margin: 0; }
+.od-nav { display: flex; align-items: center; gap: 4px; }
+.od-year { font-size: 1.125rem; color: var(--navy); min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.od-mode, .od-range { flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.row.od-range > .inp { width: auto; flex: 1 1 130px; max-width: 180px; min-width: 0; }
+.od-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 0.8125rem; }
+.off-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.off-chip.k-holiday { background: #FDECEA; color: #9B2C20; border-color: #F3C4BE; }
+.off-chip.k-tet { background: #FFF1DC; color: #8A4B00; border-color: #F2D3A6; }
+.oc-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 8px; }
+.oc-m { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; }
+.oc-mt { font-weight: 700; color: var(--navy); font-size: 0.8125rem; margin-bottom: 4px; }
+.oc-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.oc-h span { font-size: 0.625rem; color: var(--graphite); text-align: center; }
+.oc-d { min-height: 36px; border: 1px solid transparent; border-radius: 6px; background: #F7F8FA; font: inherit; font-size: 0.8125rem; color: var(--text); cursor: pointer; padding: 0; font-variant-numeric: tabular-nums; }
+.oc-d.blank { background: none; cursor: default; }
+.oc-d.k-weekly { background: #DDE2E8; color: #45525F; }
+.oc-d.k-holiday { background: #F7C9C3; color: #7A1F14; font-weight: 700; }
+.oc-d.k-tet { background: #F9D9A6; color: #6B3A00; font-weight: 700; }
+.oc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--graphite); }
+.oc-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+.oc-dot.k-holiday { background: #F7C9C3; }
+.oc-dot.k-tet { background: #F9D9A6; }
+.oc-dot.k-weekly { background: #DDE2E8; }
+@media (min-width: 900px) { .oc-d { min-height: 28px; font-size: 0.75rem; } }
 .rg-app { margin-top: 10px; }
 .rec-card-item .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .rec-card-item .card-head h3 { margin: 0; }

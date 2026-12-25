@@ -13,12 +13,12 @@ import { dateInput, wireForm, readField, showErrors, writeWithPin, writeFail, bu
 import { docButton, wireDocButtons, checkFile, recordFileKind, mimeOf, KIND_ACCEPT, fmtSize, viewImage } from '../files.js';
 import { processPhoto } from '../media.js';
 import { openScanner, parseScan, resolveScan } from '../scan.js';
-import { periodOf, periodsInRange, lastPeriods, periodTicks, addDays, daysBetween, isDate } from '../periods.js';
+import { periodOf, periodsInRange, lastPeriods, periodTicks, addDays, daysBetween, isDate, offCal, offYearMissing } from '../periods.js';
 import { statusDot } from './catalog.js';
 import { pendingFor } from '../pending.js';
 
 const SECTION_TYPES = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR'];
-const SYM = { OK: '✓', PEND: '✓', LATE: '!', DUE: '–', NA: '' };
+const SYM = { OK: '✓', PEND: '✓', LATE: '!', DUE: '–', OFF: '', NA: '' };
 const MAX_FILES = 30;
 
 /* ====================== Thành phần dùng chung ====================== */
@@ -52,7 +52,16 @@ export function cellsHtml(s, itemId) {
 }
 
 export function legendHtml() {
-  return `<div class="rg-legend small">${['OK', 'PEND', 'LATE', 'DUE', 'NA'].map((k) => `<span><i class="rg-cell c-${k}">${SYM[k]}</i>${bi('cell.' + k)}</span>`).join('')}</div>`;
+  return `<div class="rg-legend small">${['OK', 'PEND', 'LATE', 'DUE', 'OFF', 'NA'].map((k) => `<span><i class="rg-cell c-${k}">${SYM[k]}</i>${bi('cell.' + k)}</span>`).join('')}</div>`;
+}
+
+/** Dưới bảng kỳ: ngày nghỉ không báo quá hạn (d4.17); Quản trị thấy nhắc khi chưa nhập ngày lễ, Tết của năm tới. Máy chủ cũ: không hiện */
+function offNote(t) {
+  const st = session.settings || {};
+  if (st.off_weekdays === undefined && st.off_dates_json === undefined) return '';
+  const adm = roleLevel() >= 4;
+  const y = adm ? offYearMissing(offCal(st), t) : 0;
+  return `<p class="muted small rg-off">${bi('rec.off_note')}${adm ? ` <a href="#/admin/offdays">${bi('admin.offdays')}</a>` : ''}</p>${y ? `<p class="banner warn small">${bi('od.none_year', { Y: y })} — <a href="#/admin/offdays">${bi('admin.offdays')}</a></p>` : ''}`;
 }
 
 /** Ghi chú khi biểu không tính hồ sơ */
@@ -118,6 +127,7 @@ export async function openCell(it, s, idx) {
       ${evs.length ? `<ul class="plain ev-list">${evs.map(evidenceLine).join('')}</ul>` : ''}
       ${list.length ? `<ul class="cat-list">${list.map((r) => recordRow(r, it, { um })).join('')}</ul>` : (evs.length ? '' : `<p class="muted">${bi('rec.cell_none')}</p>`)}
       ${appHint}
+      ${c.st === 'OFF' ? `<p class="muted small">${bi('rec.off_hint')}</p>` : ''}
       ${c.st === 'NA' && !list.length && !evs.length ? reasonHtml(s) || `<p class="muted small">${bi(s.src ? 'rec.before_start_app' : 'rec.before_start', { D: esc(fmtDate(s.start)) })}</p>` : ''}`,
     actions: [{ label: bi('btn.close'), value: false }].concat(can ? [{ label: bi('rec.submit_period'), kind: 'primary', value: true }] : [])
   });
@@ -201,7 +211,7 @@ export async function renderRecords(view, ctx) {
         <ul class="rg-list">${shown.map((it) => {
           const s = sm.get(it.item_id);
           return `<li class="rg-row${s.overdue ? ' late' : ''}"><a class="rg-info" href="#/item/${encodeURIComponent(it.item_id)}"><span class="code">${esc(it.code)}</span>${s.counted ? '' : statusDot(it.status)}
-            <span class="rg-name">${esc(it.name_vi || it.name_zh || '')}</span><span class="rg-meta muted small">${esc(depMap.get(it.dept_code) ? depMap.get(it.dept_code).name_vi : it.dept_code)}${s.late_n ? ` · <span class="t-red-text">${bi('rec.late_n', { N: s.late_n })}</span>` : ''}</span></a>
+            <span class="rg-name">${esc(it.name_vi || it.name_zh || '')}</span><span class="rg-meta muted small">${esc(depMap.get(it.dept_code) ? depMap.get(it.dept_code).name_vi : it.dept_code)}${s.late_n ? ` · <span class="t-red-text">${bi('rec.late_n', { N: s.late_n })}</span>` : (s.overdue ? ` · <span class="t-red-text">${bi('rec.overdue_now', { K: esc(s.due_key) })}</span>` : '')}</span></a>
             ${cellsHtml(s, it.item_id)}</li>`;
         }).join('')}</ul>${more}</section>`;
     }).join('');
@@ -222,7 +232,7 @@ export async function renderRecords(view, ctx) {
       <div class="search-row"><div class="field search">${ICON.search}<input id="rg-q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${esc(biText('cat.search_ph'))}" value="${esc(state.q)}"></div></div>
       ${chips}${deptSel}${legendHtml()}
       <p class="muted small">${bi('rec.how', { N: Number((session.settings || {}).record_grace_days ?? 3) })}</p>
-      ${empty}${sections}${evHtml}
+      ${offNote(t)}${empty}${sections}${evHtml}
       ${fromApp.length ? `<p class="muted small rg-app">${bi('rec.from_app_n', { N: fromApp.length })}${roleLevel() >= 4 ? ` <a href="#/links">${bi('nav.links')}</a>` : ''}</p>` : ''}
       <div class="row"><a class="btn primary" href="#/record/new">${ICON.upload}<span>${bi('item.submit_record')}</span></a></div></div>`);
     wire();
