@@ -162,6 +162,7 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 ## CẬP NHẬT LÊN BẢN 4.17 (1.0.0-d4.17, Lịch ngày nghỉ) — dán Code.gs, không cần migrateSchema
 
 Biểu ghi hằng ngày không báo quá hạn vào Chủ nhật, ngày lễ và nghỉ Tết. Làm trước khi dùng thật từ 01/01/2027.
+**Đã phát hành** 25/12/2026.
 
 **Đổi gì**
 - **Lịch có sẵn cho 2027:** nghỉ Chủ nhật; lễ 01/01, 16/04, 30/04, 01/05, 02/09, 03/09, 24/11; nghỉ Tết 01/02–14/02. Giống lịch của Checksheet.
@@ -178,6 +179,8 @@ Biểu ghi hằng ngày không báo quá hạn vào Chủ nhật, ngày lễ và
 3. Đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app và máy chủ đều `1.0.0-d4.17`.
 4. **Tài khoản → Quản trị → Lịch ngày nghỉ**: xem lịch 2027 có đúng lịch công ty không. Sai ngày nào thì chọn **Nghỉ lễ**, **Nghỉ Tết** hoặc
    **Bỏ đánh dấu**, bấm vào ngày đó → **Lưu** → nhập PIN. Nhiều ngày liền: điền hai ô ngày → **Đánh dấu cả khoảng**.
+5. Nếu chưa làm: **Tài khoản → Quản trị → Trạng thái hệ thống** → bảng cài đặt, dòng `records_start_date` → **Sửa** → `2027-01-01` → **Lưu** →
+   nhập PIN. Từ đó hồ sơ tháng 12/2026 (chạy thử) của biểu nhập từ Excel không bị tính quá hạn.
 
 **Cần biết**
 - **App Checksheet có lịch nghỉ riêng.** Đổi ngày nghỉ thì sửa ở cả hai app.
