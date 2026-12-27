@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.18 (4.18 app gọn, ban hành từ Kho tệp mẫu; 4.17 lịch ngày nghỉ; 4.16 video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.19 (4.19 phím Enter để xác nhận; 4.18 app gọn, ban hành từ Kho tệp mẫu; 4.17 lịch ngày nghỉ; 4.16 video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -158,6 +158,20 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 - **Menu trái (máy tính)**: trước đi qua màn của nhóm nào là nhóm đó mở thêm, không tự gập → menu dài lại. Nay **chỉ một nhóm mở** — nhóm
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
+
+## CẬP NHẬT LÊN BẢN 4.19 (1.0.0-d4.19, Phím Enter để xác nhận) — chỉ đổi app
+
+Trong hộp thoại (nhập PIN, xác nhận, ghi lý do, sửa cài đặt, người dùng…) nhấn **Enter** là bấm nút chính, không phải di chuột.
+
+- **Ô lý do / ghi chú trên máy tính:** Enter = xác nhận, **Shift+Enter** = xuống dòng. Hộp thoại có nhiều ô dài thì Enter vẫn xuống dòng, **Ctrl+Enter** =
+  xác nhận. Trên iPhone, phím xuống dòng dùng như cũ.
+- **PIN chưa đủ 6 số:** Enter chưa làm gì, để khỏi bấm nhầm.
+- **Hộp thoại hỏi có / không mà nút màu đỏ** (xóa, đăng xuất mọi thiết bị, xóa sạch): Enter không xác nhận, phải bấm nút.
+
+**Phải làm:** đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app ghi `1.0.0-d4.19`. Máy chủ đã ở `1.0.0-d4.18` thì **không cần dán lại
+Code.gs** (dòng máy chủ vẫn ghi 4.18 là đúng). Máy chủ còn cũ hơn thì làm các bước của bản 4.18 ở dưới; Code.gs trên `main` nay ghi 4.19.
+
+**Đã thử trên giả lập — không cần làm:** `tests/ui/enter.test.mjs` (3 test).
 
 ## CẬP NHẬT LÊN BẢN 4.18 (1.0.0-d4.18, App gọn, chỉ lưu giấy tờ) — dán Code.gs, không cần migrateSchema
 

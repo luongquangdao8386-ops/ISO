@@ -232,10 +232,39 @@ export function dialog({ title, body = '', actions = [], onOpen = null, keepOpen
     document.body.appendChild(wrap);
     if (onOpen) onOpen(wrap);
     if (mem) mem.opened(wrap);
-    const first = $('input:not([type=checkbox]):not([type=hidden]), textarea', wrap) || $('.btn', wrap);
+    const main = enterButton(wrap); // không có ô nhập: con trỏ nằm sẵn ở nút chính (thao tác xóa thì ở nút Hủy)
+    const first = $('input:not([type=checkbox]):not([type=hidden]), textarea', wrap) || (main && !main.classList.contains('danger') ? main : null) || $('.btn', wrap);
     if (first) first.focus();
   });
 }
+
+/*
+ * Phím Enter trong hộp thoại = bấm nút chính (d4.19, 27/12/2026 — người dùng: "ấn enter để xác nhận thay vì di chuột ấn ok"). Áp cho mọi
+ * .modal đang mở trên cùng. Không áp khi: đang ghép chữ (bộ gõ Trung / Việt), giữ phím, đang ở nút khác hay ô chọn, PIN chưa đủ 6 số.
+ * Ô nhiều dòng: máy tính, hộp thoại chỉ có một ô như vậy thì Enter xác nhận, Shift+Enter xuống dòng; còn lại Enter vẫn xuống dòng, Ctrl+Enter
+ * xác nhận. Nút đỏ (xóa, bỏ) chỉ nhận Enter khi đang gõ trong ô của hộp thoại, không nhận ở hộp thoại hỏi có / không.
+ */
+function enterButton(wrap) {
+  const all = $$('.modal-actions .btn', wrap);
+  return all.find((b) => b.classList.contains('primary')) || all.find((b) => b.classList.contains('danger')) || (all.length === 1 ? all[0] : null);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey) return;
+  const wrap = $$('.modal').pop();
+  const t = e.target;
+  if (!wrap || !t || !t.closest || (!wrap.contains(t) && t !== document.body)) return;
+  const area = t.tagName === 'TEXTAREA';
+  const text = area || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(t.type));
+  if (e.repeat) { if (!area) e.preventDefault(); return; }
+  if (t.closest('button, a, select, summary, input[type="file"], [role="button"]')) return;
+  if (area && !(e.ctrlKey || e.metaKey) && ($$('textarea', wrap).length > 1 || !window.matchMedia('(hover: hover) and (pointer: fine)').matches)) return;
+  const b = enterButton(wrap);
+  if (!b || (b.classList.contains('danger') && !text)) return;
+  e.preventDefault();
+  if (b.disabled || (t.classList.contains('pin-input') && t.value.length < 6)) return;
+  b.focus(); // như bấm chuột: ô đang gõ nhận sự kiện change / blur trước khi xác nhận
+  b.click();
+});
 
 /** Hỏi PIN 6 số (hỏi lại PIN, thử khóa) */
 export async function askPin(titleKey = 'current_pin', note = '') {

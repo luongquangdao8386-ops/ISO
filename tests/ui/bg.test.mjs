@@ -390,7 +390,7 @@ test('màn chờ có video: máy chủ nhanh vẫn chờ hết một lượt; m�
     await page.waitForSelector('#boot-enter:not([hidden])');
     assert.equal(await page.textContent('#boot-enter'), 'Vào ngay · 直接进入');
     assert.equal(await page.isVisible('#open-pin'), false);
-    assert.ok((await boxOf(page, '#boot-enter')).h >= 44);
+    assert.ok(Math.round((await boxOf(page, '#boot-enter')).h) >= 44); // thẻ đang trượt lên: có lúc đo ra 43,99997
     assert.ok((await boxOf(page, '.boot-card')).h < 150, 'thẻ vẫn gọn');
     await page.screenshot({ path: path.join(SHOTS, 'boot-enter-iphone.png') });
     await page.click('#boot-enter');
