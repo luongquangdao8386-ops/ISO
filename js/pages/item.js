@@ -6,7 +6,7 @@
 // Sửa thông tin (Thư ký ISO, cấp 4): /item/:id/edit, thêm mới /item/new.
 import { bi, biText, esc, fmtDate, nameText, uuid, badge, session } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
-import { byId, items, recs, depts, pickable, isSecretary, users, userName, groupText, KINDS, WHERES, versionsOf, canCreateVersion, reviewSoon, daysBetween, today, VERSION_OPEN, can } from '../data.js';
+import { byId, items, recs, depts, pickable, isSecretary, users, userName, groupText, KINDS, WHERES, versionsOf, canCreateVersion, reviewSoon, daysBetween, today, VERSION_OPEN, can, modOn } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, textArea, selectInput, numberInput, bilingualInputs, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy, assistedFields } from '../form.js';
@@ -19,6 +19,8 @@ import { itemRequestsCard, approvedCancelFor } from './docreq.js';
 import { itemDistCard } from './dist.js';
 import { itemTplCard, wireTplButtons } from './tpl.js';
 import { itemCapaCard } from './capa.js';
+import { issueActions, wireIssueActions } from './issue.js';
+import { recordsStart } from '../periods.js';
 
 const PERIOD_OF = (d) => {
   if (d === null || d === undefined || d === '') return 'EVENT';
@@ -54,8 +56,12 @@ export async function renderItem(view, { shell, params, query }) {
   const curV = vers.find((v) => v.version_id === it.current_version_id) || null;
   const openV = vers.find((v) => VERSION_OPEN.has(v.state)) || null;
   const hist = vers.filter((v) => v !== curV && v !== openV);
-  // Máy chủ chưa lên bản 1b (chưa có version.*): không hiện nút phiên bản
-  const vOn = await can('version.save');
+  // Máy chủ chưa lên bản 1b (chưa có version.*), hoặc mục Phiên bản đang ẩn (d4.18): không hiện nút phiên bản
+  const verMod = modOn('versions');
+  const vOn = verMod && await can('version.save');
+  const iss = await issueActions(it, openV);
+  const recFrom = it.status === 'ISSUED' ? recordsStart(it, String((session.settings || {}).records_start_date || '')) : '';
+  const recCard = await itemRecordsCard(it); // thẻ Hồ sơ đã có nút Nộp hồ sơ thì hàng nút cuối trang không lặp lại
   const canNew = vOn && !openV && canCreateVersion(it, 'REVISION');
   const canAttach = vOn && !openV && it.status === 'ISSUED' && it.file_missing && canCreateVersion(it, 'ATTACH');
   const manage = sec && await can('item.setNa');
@@ -71,7 +77,7 @@ export async function renderItem(view, { shell, params, query }) {
       <div class="rec-top"><span class="code big">${esc(it.code)}</span>${statusDot(it.status)} ${badge('status.' + (it.status || 'NONE'))}</div>
       <h2 class="item-name">${pair(it.name_vi, it.name_zh)}</h2>
       <div class="rec-badges">${badge('kind.' + (it.kind || 'FORM'))} ${badge('level_doc.' + (it.level || 'DEPT'))}${it.priority ? ' ' + badge('cat.prio_n', { N: it.priority }) : ''}${it.status === 'ISSUED' && it.file_missing ? ' ' + badge('cat.no_file') : ''}</div>
-      ${it.status === 'ISSUED' && it.file_missing ? `<p class="banner warn small">${bi(sec ? 'item.no_file_sec' : 'item.no_file_note')}</p>` : ''}
+      ${it.status === 'ISSUED' && it.file_missing ? `<p class="banner warn small">${bi(!sec ? 'item.no_file_note' : verMod ? 'item.no_file_sec' : iss.main ? 'item.no_file_tpl' : 'item.no_file_up')}</p>` : ''}
       ${it.status === 'NA' && it.na_reason ? `<p class="banner small">${bi('item.na_reason')}: ${esc(it.na_reason)}</p>` : ''}
     </section>
     <section class="card"><h3>${bi('item.info')}</h3>
@@ -97,10 +103,11 @@ export async function renderItem(view, { shell, params, query }) {
       ${row('cat.rev', esc(it.current_rev || '—'))}
       ${row('item.issued_at', esc(fmtDate(it.issued_at) || '—'))}
       ${row('item.review_due', dueHtml)}
+      ${recFrom ? row('iss.from', esc(fmtDate(recFrom))) : ''}
       ${it.reviewed_at ? row('item.reviewed', `${esc(userName(um, it.reviewed_by))} <span class="muted small">${esc(fmtDate(it.reviewed_at))}</span>`) : ''}
-      ${row('item.qr', `<span class="code small">${esc(it.qr_key || '')}</span>`)}
+      ${modOn('labels') ? row('item.qr', `<span class="code small">${esc(it.qr_key || '')}</span>`) : ''}
     </section>
-    <section class="card ver-card"><h3>${bi('item.versions')}</h3>
+    ${verMod || vers.length ? `<section class="card ver-card"><h3>${bi('item.versions')}</h3>
       ${curV ? `<div class="ver-cur"><div class="rec-top"><strong>${bi('ver.current_n', { N: esc(curV.rev) })}</strong>${vBadge(curV)}</div>
           <div class="muted small">${bi('item.issued_at')}: ${esc(fmtDate(curV.issued_at))}${curV.effective_date && curV.effective_date !== curV.issued_at ? ` · ${bi('ver.effective')}: ${esc(fmtDate(curV.effective_date))}` : ''}</div>
           ${curV.change_summary_vi || curV.change_summary_zh ? `<p class="small">${esc(curV.change_summary_vi || curV.change_summary_zh)}</p>` : ''}
@@ -109,24 +116,25 @@ export async function renderItem(view, { shell, params, query }) {
         : `<p class="muted small">${bi(it.status === 'ISSUED' ? 'ver.no_current_file' : 'ver.no_current')}</p>`}
       ${openV ? `<p class="lbl">${bi('ver.open')}</p><ul class="cat-list">${versionRow(openV, it, { um })}</ul>` : ''}
       ${hist.length ? `<details class="ver-hist"><summary>${bi('ver.history_n', { N: hist.length })}</summary><ul class="cat-list">${hist.map((v) => versionRow(v, it, { um })).join('')}</ul></details>` : ''}
-      ${await can('report.run') ? `<a class="small rp-link" href="#/reports?kind=VERSIONS&item=${encodeURIComponent(it.item_id)}">${ICON.reports} ${bi('rp.version_report')} ›</a>` : ''}
-    </section>
+      ${verMod && await can('report.run') ? `<a class="small rp-link" href="#/reports?kind=VERSIONS&item=${encodeURIComponent(it.item_id)}">${ICON.reports} ${bi('rp.version_report')} ›</a>` : ''}
+    </section>` : ''}
     ${await itemTplCard(it)}
-    ${await itemRecordsCard(it)}
+    ${recCard}
     ${await itemRequestsCard(it)}
     ${await itemDistCard(it)}
     ${await itemCapaCard(it)}
     <div class="row item-actions">
+      ${iss.main}
       ${canAttach ? `<a class="btn primary" href="#/version/new/${encodeURIComponent(it.item_id)}?attach=1">${ICON.upload}<span>${bi('ver.attach_btn')}</span></a>` : ''}
-      ${canNew ? `<a class="btn${canAttach ? '' : ' primary'}" href="#/version/new/${encodeURIComponent(it.item_id)}">${ICON.edit}<span>${bi('item.new_version')}</span></a>` : ''}
+      ${canNew ? `<a class="btn${canAttach || iss.main ? '' : ' primary'}" href="#/version/new/${encodeURIComponent(it.item_id)}">${ICON.edit}<span>${bi('item.new_version')}</span></a>` : ''}
       ${openV ? `<a class="btn primary" href="#/version/${encodeURIComponent(openV.version_id)}">${ICON.edit}<span>${bi('ver.open_it')}</span></a>` : ''}
-      ${canRec ? `<a class="btn" href="#/record/new?item=${encodeURIComponent(it.item_id)}">${ICON.upload}<span>${bi('item.submit_record')}</span></a>` : ''}
-      ${it.status === 'ISSUED' && (sec || Number(session.user && session.user.role_level) >= 2) ? `<a class="btn" href="#/labels?item=${encodeURIComponent(it.item_id)}">${ICON.qr}<span>${bi('item.qr_label')}</span></a>` : ''}
+      ${canRec && !recCard.includes('#/record/new?item=') ? `<a class="btn" href="#/record/new?item=${encodeURIComponent(it.item_id)}">${ICON.upload}<span>${bi('item.submit_record')}</span></a>` : ''}
+      ${modOn('labels') && it.status === 'ISSUED' && (sec || Number(session.user && session.user.role_level) >= 2) ? `<a class="btn" href="#/labels?item=${encodeURIComponent(it.item_id)}">${ICON.qr}<span>${bi('item.qr_label')}</span></a>` : ''}
     </div>
     ${manage ? `<section class="card"><h3>${bi('item.manage')}</h3><div class="row">
       ${it.status === 'ISSUED' ? `<button type="button" class="btn small" id="it-review">${ICON.check}<span>${bi('item.review_btn')}</span></button>` : ''}
       ${it.status === 'NA' ? `<button type="button" class="btn small" id="it-unna">${ICON.refresh}<span>${bi('item.unna_btn')}</span></button>`
-        : `<button type="button" class="btn small danger" id="it-na" ${openV ? 'disabled' : ''}>${ICON.x}<span>${bi('item.na_btn')}</span></button>`}
+        : `${iss.manage}<button type="button" class="btn small danger" id="it-na" ${openV ? 'disabled' : ''}>${ICON.x}<span>${bi('item.na_btn')}</span></button>`}
       </div>${openV && it.status !== 'NA' ? `<p class="muted small">${bi('item.na_open')}</p>` : ''}<p class="muted small">${bi('item.manage_note')}</p></section>` : ''}
     ${rel.length ? `<section class="card"><h3>${bi('item.related')}</h3><ul class="cat-list">${rel.slice(0, 30).map((x) => `<li><a class="cat-row" href="#/item/${encodeURIComponent(x.item_id)}"><span class="cat-top"><span class="code">${esc(x.code)}</span>${statusDot(x.status)}</span><span class="cat-name">${esc(x.name_vi || x.name_zh)}</span>${ICON.chevron}</a></li>`).join('')}</ul></section>` : ''}
   </div>`;
@@ -135,6 +143,7 @@ export async function renderItem(view, { shell, params, query }) {
   await wireItemRecords(view, it);
   const again = async (key) => { await afterCommit(); toast(bi(key), 'ok'); refresh(view); };
   const on = (id, fn) => { const b = $('#' + id, view); if (b) b.addEventListener('click', async () => { if (!navigator.onLine) { toast(bi('sync.need_network'), 'err'); return; } busy(b, true); try { await fn(); } finally { busy(b, false); } }); };
+  wireIssueActions(view, it, on, again);
   on('it-na', async () => {
     const rq = await approvedCancelFor(it.item_id);
     const reason = await dialog({

@@ -204,7 +204,8 @@ function mailDesired_(mc, opts) {
   ncrMailNotes_(mc, out);
   // 6. Đánh giá nội bộ (4a): đợt sắp tới
   auditMailNotes_(mc, out);
-  return out;
+  // Mục đang ẩn (d4.18) thì không nhắc việc của mục đó
+  return out.filter(function (n) { return mailKindOn_(n.kind); });
 }
 
 /**

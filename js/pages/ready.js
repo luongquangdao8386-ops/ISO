@@ -12,6 +12,8 @@ import { items, recs, depts, can, canSeeRecords, isSecretary, seesAll, myDepts, 
 import { tplMap, tplButton, wireTplButtons, paperText } from './tpl.js';
 import { statusDot } from './catalog.js';
 import { readyRows, readySummary, readyFilter, READY_FILTERS } from '../readyx.js';
+import { issueCard, wireIssueCard } from './issue.js';
+import { refresh } from '../router.js';
 import { openFile } from '../files.js';
 import { isTouchMobile } from '../media.js';
 
@@ -95,6 +97,7 @@ export async function renderReady(view, ctx) {
   const stMap = await recordStatusMap(all);
   const scope = await scopeNames();
   const canUp = isSecretary() && await can('tpl.upload');
+  const issue = await issueCard();
   let cur = { rows: [], sum: null, na: [] };
 
   const draw = () => {
@@ -147,7 +150,7 @@ export async function renderReady(view, ctx) {
       body = parts.join('');
     }
     const up = canUp && sum.missing && state.f === 'MISSING' ? `<p><a class="btn small" href="#/templates/upload">${ICON.upload}<span>${bi('tpl.upload')}</span></a></p>` : '';
-    setViewHtml(view, `<div class="rd">${head}${chips}${deptSel}${up}${body}
+    setViewHtml(view, `<div class="rd">${head}${issue}${chips}${deptSel}${up}${body}
       <p class="muted small rd-how-note">${bi('rd.how_note')}</p><p class="muted small">${bi('tpl.print_hint')}</p></div>`);
     wire();
   };
@@ -156,6 +159,7 @@ export async function renderReady(view, ctx) {
     const sel = view.querySelector('#rd-dept');
     if (sel) sel.addEventListener('change', () => { state.dept = sel.value; draw(); });
     wireTplButtons(view);
+    wireIssueCard(view, () => refresh(view));
   };
 
   /** Tải danh sách đang xem ra Excel: logo công ty ở đầu (như báo cáo), bảng Mã · Tên · Nhóm · Có / Thiếu · Cách có · Tình trạng */

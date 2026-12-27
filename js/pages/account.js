@@ -4,7 +4,7 @@ import { bi, biText, esc, fmtDateTime, badge, session, api, resMsg, nameText, BU
 import { ICON, toast, dialog, askPin } from '../ui.js';
 import { getMeta, queueItems, exportBackup } from '../sync.js';
 import { reauth } from '../auth.js';
-import { boot, roleLevel, isOwner, isSecretary, can, myDepts, mapOf, docControlOn, ncrOn, auditOn, mreviewOn } from '../data.js';
+import { boot, roleLevel, isOwner, isSecretary, can, myDepts, mapOf, docControlOn, modOn, ncrOn, auditOn, mreviewOn } from '../data.js';
 import { app, syncNow, updateSyncStatus } from '../app.js';
 import { shareFileNow } from '../media.js';
 
@@ -73,7 +73,7 @@ export async function renderAccount(view, { shell }) {
   const admin = [];
   if (await can('user.view')) admin.push(['admin.users', '/admin/users']);
   if (await can('dept.edit')) admin.push(['admin.depts', '/admin/depts']);
-  if (await can('settings.edit')) admin.push(['admin.offdays', '/admin/offdays']);
+  if (await can('settings.edit')) admin.push(['admin.modules', '/admin/modules'], ['admin.offdays', '/admin/offdays']);
   if (await can('report.logo.set')) admin.push(['admin.report_logo', '/admin/report-logo']);
   if (await can('bg.set')) admin.push(['admin.bg', '/admin/backgrounds']);
   if (await can('backup.view')) admin.push(['admin.backup', '/admin/backup']);
@@ -94,16 +94,16 @@ export async function renderAccount(view, { shell }) {
   <section class="card acc-links"><h2>${bi('account.work')}</h2>
     ${link('nav.templates', '/templates')}
     ${lvl >= 2 || sec ? link('nav.ready', '/ready') : ''}
-    ${lvl >= 2 || sec ? link('nav.versions', '/versions') : ''}
-    ${(lvl >= 2 || sec) && dcOn ? link('nav.requests', '/requests') : ''}
-    ${(lvl >= 2 || sec) && dcOn ? link('nav.dist', '/dist') : ''}
-    ${lvl >= 2 || sec ? link('nav.labels', '/labels') : ''}
+    ${(lvl >= 2 || sec) && modOn('versions') ? link('nav.versions', '/versions') : ''}
+    ${(lvl >= 2 || sec) && dcOn && modOn('requests') ? link('nav.requests', '/requests') : ''}
+    ${(lvl >= 2 || sec) && dcOn && modOn('dist') ? link('nav.dist', '/dist') : ''}
+    ${(lvl >= 2 || sec) && modOn('labels') ? link('nav.labels', '/labels') : ''}
     ${lvl >= 3 || sec ? link('nav.excel', '/excel') : ''}
     ${lvl >= 2 || sec ? link('nav.coverage', '/coverage') : ''}
     ${link('nav.reports', '/reports')}
-    ${lvl >= 2 || sec ? link('nav.capa', '/capa') : ''}
+    ${(lvl >= 2 || sec) && modOn('capa') ? link('nav.capa', '/capa') : ''}
     ${(lvl >= 2 || sec) && nOn ? link('nav.ncr', '/ncr') : ''}
-    ${lvl >= 2 || sec || u.auditor ? link('nav.audits', '/audits', aOn ? '' : `<span class="tag soon">${bi('soon.tag')}</span>`) : ''}
+    ${(lvl >= 2 || sec || u.auditor) && modOn('audits') ? link('nav.audits', '/audits', aOn ? '' : `<span class="tag soon">${bi('soon.tag')}</span>`) : ''}
     ${(lvl >= 3 || sec) && mOn ? link('nav.mreview', '/mreview') : ''}
   </section>
   <section class="card"><h2>${bi('account.sync')}</h2>
@@ -122,7 +122,7 @@ export async function renderAccount(view, { shell }) {
       <button type="button" class="btn small danger" id="ac-logout-all" ${needNet}>${bi('btn.logout_all')}</button></div>
   </section>
   <section class="card"><h2>${bi('account.guide')}</h2>
-    <p>${bi('account.add_home')}</p><p>${bi('account.scan_hint')}</p>
+    <p>${bi('account.add_home')}</p>${modOn('labels') ? `<p>${bi('account.scan_hint')}</p>` : ''}
   </section>
   ${admin.length ? `<section class="card"><h2>${bi('account.admin')}</h2>
     ${admin.map(([k, p]) => link(k, p)).join('')}

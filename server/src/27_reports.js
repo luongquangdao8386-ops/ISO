@@ -492,7 +492,7 @@ function reportVersions_(ctx, f) {
   var revs = {};
   list.forEach(function (v) { if (v.state === 'ISSUED' || v.state === 'SUPERSEDED') revs[v.rev] = true; });
   // Biểu ● nhập từ danh mục Excel: lần hiện hành chưa có phiên bản trong app → một dòng ghi chú
-  var imported = it.status === 'ISSUED' && it.current_rev && !revs[it.current_rev] ? { rev: String(it.current_rev), issued_at: String(it.issued_at || ''), file_missing: !!it.file_missing } : null;
+  var imported = it.status === 'ISSUED' && it.current_rev && !revs[it.current_rev] ? { rev: String(it.current_rev), issued_at: String(it.issued_at || ''), file_missing: !!it.file_missing, source: it.issued_source || '' } : null;
   if (imported) revs[imported.rev] = true;
   var d = findOne_('Depts', 'dept_code', it.dept_code) || {};
   var item = {

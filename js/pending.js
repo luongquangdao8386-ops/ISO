@@ -16,7 +16,7 @@ import { session } from './core.js';
 import { recs, items, isSecretary, canApprove, versionEditable, reviewSoon, today, addDaysIso, canSeeRecords, canSubmitRecord, recordCheck,
   recordStatusMap, recordsOn, canDecideReq, distDue, distOverdue, canVerifyCapa, capaIsParty, canDecideNcr, canEditNcr,
   canApproveProgram, isAuditMember, canPlanAudit, canRecordAudit, canCreateCapa, findingIsNc, findingCapa, auditReportGaps, auditCloseGaps,
-  canCloseAudit, mrDecisions, mrDecisionLate } from './data.js';
+  canCloseAudit, mrDecisions, mrDecisionLate, modOn } from './data.js';
 import { queueItems } from './sync.js';
 import { covers } from './periods.js';
 
@@ -27,10 +27,18 @@ function returnedRecords(all, uid, byId) {
     !all.some((x) => x.item_id === r.item_id && x.status === 'SUBMITTED' && String(x.created_at) > String(r.created_at) && covers(x, { from: r.period_from, to: r.period_to })));
 }
 
+// Mục đang ẩn (d4.18): việc của mục đó không hiện, không đếm số đỏ
+const MODULE_PARTS = {
+  versions: ['review', 'issue', 'returned', 'drafts'], requests: ['req_review', 'req_todo', 'req_rejected'], dist: ['dist_due', 'dist_overdue'],
+  capa: ['capa_acts', 'capa_verify', 'capa_owner', 'capa_reply'], ncr: ['ncr_decide', 'ncr_due', 'ncr_capa'],
+  audits: ['aud_review', 'aud_returned', 'aud_soon', 'aud_doing', 'aud_plan', 'aud_report', 'aud_capa', 'aud_close'],
+  mreview: ['mr_decisions', 'mr_late', 'mr_prepare']
+};
+
 /**
- * {review, issue, returned, drafts, nofile, review_due, rec_returned, rec_late, send_problems, total} — mỗi phần là danh sách để màn
+ * {review, issue, returned, drafts, nofile, to_issue, review_due, rec_returned, rec_late, send_problems, total} — mỗi phần là danh sách để màn
  * Phiên bản / Hồ sơ / Danh mục lọc theo. total (số đỏ trên nút Trang chủ): mỗi việc cụ thể đếm 1; "biểu ● chưa có tệp",
- * "sắp/quá hạn rà soát", "hồ sơ quá hạn" mỗi nhóm đếm 1.
+ * "sắp/quá hạn rà soát", "hồ sơ quá hạn" mỗi nhóm đếm 1; "biểu có mẫu chưa ban hành" (to_issue, d4.18) chỉ hiện, không đếm.
  */
 export async function pendingFor() {
   const uid = session.user && session.user.user_id;
@@ -47,6 +55,9 @@ export async function pendingFor() {
     nofile: sec ? list.filter((x) => x.status === 'ISSUED' && x.file_missing && !vers.some((v) => v.item_id === x.item_id && v.state === 'DRAFT')) : [],
     review_due: list.filter((x) => (sec || (uid && x.owner_user_id === uid)) && reviewSoon(x, today()))
   };
+  // Biểu đã có mẫu mà chưa ban hành (Thư ký ISO): ban hành một lần ở Kho tệp mẫu; biểu ● thiếu tệp mà Kho đã có mẫu thì tính ở đây
+  out.to_issue = sec ? await (await import('./pages/issue.js')).issuable() : [];
+  out.nofile = out.nofile.filter((x) => !out.to_issue.includes(x));
   out.rec_returned = returnedRecords(await recs('RECORD'), uid, byId);
   out.rec_late = [];
   if (canSeeRecords() && await recordsOn()) {
@@ -110,6 +121,7 @@ export async function pendingFor() {
   out.mr_decisions = decOf((d) => d.owner_user_id === uid && (!d.due || d.due <= soon));
   out.mr_late = sec ? decOf((d) => d.owner_user_id !== uid && mrDecisionLate(d)) : [];
   out.mr_prepare = sec ? mrs.filter((r) => r.state === 'DRAFT' && r.meeting_date && r.meeting_date <= soon) : [];
+  Object.keys(MODULE_PARTS).forEach((m) => { if (!modOn(m)) MODULE_PARTS[m].forEach((k) => { out[k] = []; }); });
   out.total = out.mr_decisions.length + out.mr_late.length + out.mr_prepare.length + out.aud_review.length + out.aud_returned.length + out.aud_soon.length + out.aud_doing.length + out.aud_plan.length +
     out.aud_report.length + out.aud_capa.length + out.aud_close.length +
     out.ncr_decide.length + out.ncr_due.length + out.ncr_capa.length + out.review.length + out.issue.length + out.returned.length + out.rec_returned.length + out.send_problems.length +

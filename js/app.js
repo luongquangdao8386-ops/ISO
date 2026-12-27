@@ -3,7 +3,7 @@ import { bi, esc, session, resMsg } from './core.js';
 import { getMeta, pullChanges, queueItems, flushQueue, takeWriteChanges } from './sync.js';
 import { mountShell, isWide } from './shell.js';
 import { route, match, currentPath, queryParams, navigate, back, startRouter, refresh, lastNavKind } from './router.js';
-import { invalidate, boot as bootData, today } from './data.js';
+import { invalidate, boot as bootData, today, modOn } from './data.js';
 import { toast, dialog, reloadFreshHtml, wireReloadFresh, resetListChunks } from './ui.js';
 import { openScanner, parseScan, resolveScan, qrStateText } from './scan.js';
 import { pendingFor } from './pending.js';
@@ -72,6 +72,7 @@ export async function updateSyncStatus() {
   const mine = q.filter((o) => o.user_id === (session.user && session.user.user_id) && o.dataset_epoch === session.epoch);
   const problems = mine.filter((o) => o.state === 'CONFLICT' || o.state === 'REJECTED').length;
   app.shell.setSync({ offline: app.offline || !navigator.onLine, maintenance: !!app.maintenance, lastSync: await getMeta('last_sync'), queued: mine.length - problems, problems });
+  app.shell.applyModules(); // Quản trị vừa ẩn / hiện chức năng: menu và nút giữa đổi theo
   // Số đỏ trên Trang chủ (iPhone) và mục Phiên bản (web): việc chờ bạn xử lý
   try {
     const p = await pendingFor();
@@ -170,14 +171,16 @@ export async function openResolved(r, { replace = false } = {}) {
 
 function registerRoutes() {
   const lazy = (mod, fn) => async (view, ctx) => { const m = await import(mod); return m[fn](view, ctx); };
+  // Màn của chức năng đang ẩn (d4.18): mở bằng đường dẫn cũ thì báo mục đang ẩn, dữ liệu vẫn còn (chi tiết một phiên bản vẫn xem được)
+  const mod = (key, h) => async (view, ctx) => (modOn(key) ? h(view, ctx) : (await import('./pages/modules.js')).renderHidden(view, ctx, key));
   route('/', lazy('./pages/home.js', 'renderHome'), { nav: 'home' });
   route('/menu', lazy('./pages/home.js', 'renderMenu'), { nav: 'home' });
   route('/catalog', lazy('./pages/catalog.js', 'renderCatalog'), { nav: 'catalog' });
   route('/item/new', lazy('./pages/item.js', 'renderItemForm'), { nav: 'catalog' });
   route('/item/:id/edit', lazy('./pages/item.js', 'renderItemForm'), { nav: 'catalog' });
   route('/item/:id', lazy('./pages/item.js', 'renderItem'), { nav: 'catalog' });
-  route('/versions', lazy('./pages/version.js', 'renderVersions'), { nav: 'versions' });
-  route('/version/new/:item', lazy('./pages/version.js', 'renderVersionNew'), { nav: 'catalog' });
+  route('/versions', mod('versions', lazy('./pages/version.js', 'renderVersions')), { nav: 'versions' });
+  route('/version/new/:item', mod('versions', lazy('./pages/version.js', 'renderVersionNew')), { nav: 'catalog' });
   route('/version/:id', lazy('./pages/version.js', 'renderVersion'), { nav: 'catalog' });
   route('/records', lazy('./pages/records.js', 'renderRecords'), { nav: 'records' });
   route('/record/new', lazy('./pages/records.js', 'renderRecordNew'), { nav: 'records' });
@@ -186,39 +189,39 @@ function registerRoutes() {
   route('/excel/batch/:id', lazy('./pages/excel.js', 'renderBatch'), { nav: 'excel' });
   route('/coverage', lazy('./pages/coverage.js', 'renderCoverage'), { nav: 'coverage' });
   route('/reports', lazy('./pages/reports.js', 'renderReports'), { nav: 'reports' });
-  route('/requests', lazy('./pages/docreq.js', 'renderRequests'), { nav: 'requests' });
-  route('/request/new', lazy('./pages/docreq.js', 'renderRequestNew'), { nav: 'requests' });
-  route('/request/:id', lazy('./pages/docreq.js', 'renderRequest'), { nav: 'requests' });
-  route('/dist', lazy('./pages/dist.js', 'renderDist'), { nav: 'dist' });
-  route('/dist/new/:item', lazy('./pages/dist.js', 'renderDistNew'), { nav: 'dist' });
-  route('/labels', lazy('./pages/labels.js', 'renderLabels'), { nav: 'labels' });
+  route('/requests', mod('requests', lazy('./pages/docreq.js', 'renderRequests')), { nav: 'requests' });
+  route('/request/new', mod('requests', lazy('./pages/docreq.js', 'renderRequestNew')), { nav: 'requests' });
+  route('/request/:id', mod('requests', lazy('./pages/docreq.js', 'renderRequest')), { nav: 'requests' });
+  route('/dist', mod('dist', lazy('./pages/dist.js', 'renderDist')), { nav: 'dist' });
+  route('/dist/new/:item', mod('dist', lazy('./pages/dist.js', 'renderDistNew')), { nav: 'dist' });
+  route('/labels', mod('labels', lazy('./pages/labels.js', 'renderLabels')), { nav: 'labels' });
   route('/templates', lazy('./pages/tpl.js', 'renderTemplates'), { nav: 'templates' });
   // Kiểm tra ISO (25/11/2026): biểu đã có / còn thiếu khi có đoàn đánh giá
   route('/ready', lazy('./pages/ready.js', 'renderReady'), { nav: 'ready' });
   route('/templates/upload', lazy('./pages/tpl.js', 'renderTplUpload'), { nav: 'templates' });
   // Khắc phục (Đợt 3, phiên 3a)
-  route('/capa', lazy('./pages/capa.js', 'renderCapas'), { nav: 'capa' });
-  route('/capa/new', lazy('./pages/capa.js', 'renderCapaForm'), { nav: 'capa' });
-  route('/capa/:id/edit', lazy('./pages/capa.js', 'renderCapaForm'), { nav: 'capa' });
-  route('/capa/:id', lazy('./pages/capa.js', 'renderCapa'), { nav: 'capa' });
+  route('/capa', mod('capa', lazy('./pages/capa.js', 'renderCapas')), { nav: 'capa' });
+  route('/capa/new', mod('capa', lazy('./pages/capa.js', 'renderCapaForm')), { nav: 'capa' });
+  route('/capa/:id/edit', mod('capa', lazy('./pages/capa.js', 'renderCapaForm')), { nav: 'capa' });
+  route('/capa/:id', mod('capa', lazy('./pages/capa.js', 'renderCapa')), { nav: 'capa' });
   // Sản phẩm không phù hợp (Đợt 3, phiên 3c)
-  route('/ncr', lazy('./pages/ncr.js', 'renderNcrs'), { nav: 'ncr' });
-  route('/ncr/new', lazy('./pages/ncr.js', 'renderNcrForm'), { nav: 'ncr' });
-  route('/ncr/:id/edit', lazy('./pages/ncr.js', 'renderNcrForm'), { nav: 'ncr' });
-  route('/ncr/:id', lazy('./pages/ncr.js', 'renderNcr'), { nav: 'ncr' });
+  route('/ncr', mod('ncr', lazy('./pages/ncr.js', 'renderNcrs')), { nav: 'ncr' });
+  route('/ncr/new', mod('ncr', lazy('./pages/ncr.js', 'renderNcrForm')), { nav: 'ncr' });
+  route('/ncr/:id/edit', mod('ncr', lazy('./pages/ncr.js', 'renderNcrForm')), { nav: 'ncr' });
+  route('/ncr/:id', mod('ncr', lazy('./pages/ncr.js', 'renderNcr')), { nav: 'ncr' });
   // Đánh giá nội bộ (Đợt 4, phiên 4a)
-  route('/audits', lazy('./pages/audits.js', 'renderAudits'), { nav: 'audits' });
-  route('/audits/program/new', lazy('./pages/audits.js', 'renderProgramForm'), { nav: 'audits' });
-  route('/audits/program/:id/edit', lazy('./pages/audits.js', 'renderProgramForm'), { nav: 'audits' });
-  route('/audit/new', lazy('./pages/audits.js', 'renderAuditForm'), { nav: 'audits' });
-  route('/audit/:id/edit', lazy('./pages/audits.js', 'renderAuditForm'), { nav: 'audits' });
-  route('/audit/:id', lazy('./pages/audits.js', 'renderAudit'), { nav: 'audits' });
+  route('/audits', mod('audits', lazy('./pages/audits.js', 'renderAudits')), { nav: 'audits' });
+  route('/audits/program/new', mod('audits', lazy('./pages/audits.js', 'renderProgramForm')), { nav: 'audits' });
+  route('/audits/program/:id/edit', mod('audits', lazy('./pages/audits.js', 'renderProgramForm')), { nav: 'audits' });
+  route('/audit/new', mod('audits', lazy('./pages/audits.js', 'renderAuditForm')), { nav: 'audits' });
+  route('/audit/:id/edit', mod('audits', lazy('./pages/audits.js', 'renderAuditForm')), { nav: 'audits' });
+  route('/audit/:id', mod('audits', lazy('./pages/audits.js', 'renderAudit')), { nav: 'audits' });
   // Xem xét lãnh đạo (4c)
-  route('/mreview', lazy('./pages/mreview.js', 'renderMreviews'), { nav: 'mreview' });
-  route('/mreview/new', lazy('./pages/mreview.js', 'renderMreviewForm'), { nav: 'mreview' });
-  route('/mreview/:id/edit', lazy('./pages/mreview.js', 'renderMreviewForm'), { nav: 'mreview' });
-  route('/mreview/:id', lazy('./pages/mreview.js', 'renderMreview'), { nav: 'mreview' });
-  route('/links', lazy('./pages/links.js', 'renderLinks'), { nav: 'links' });
+  route('/mreview', mod('mreview', lazy('./pages/mreview.js', 'renderMreviews')), { nav: 'mreview' });
+  route('/mreview/new', mod('mreview', lazy('./pages/mreview.js', 'renderMreviewForm')), { nav: 'mreview' });
+  route('/mreview/:id/edit', mod('mreview', lazy('./pages/mreview.js', 'renderMreviewForm')), { nav: 'mreview' });
+  route('/mreview/:id', mod('mreview', lazy('./pages/mreview.js', 'renderMreview')), { nav: 'mreview' });
+  route('/links', lazy('./pages/links.js', 'renderLinks'), { nav: 'account' });
   route('/account', lazy('./pages/account.js', 'renderAccount'), { nav: 'account' });
   route('/account/drafts', lazy('./pages/drafts.js', 'renderDrafts'), { nav: 'account' });
   route('/account/conflict/:op', lazy('./pages/drafts.js', 'renderConflict'), { nav: 'account' });
@@ -232,6 +235,7 @@ function registerRoutes() {
   route('/admin/sample', lazy('./pages/admin.js', 'renderSample'), { nav: 'account' });
   route('/admin/mail', lazy('./pages/mail.js', 'renderMail'), { nav: 'account' });
   route('/admin/offdays', lazy('./pages/offdays.js', 'renderOffDays'), { nav: 'account' });
+  route('/admin/modules', lazy('./pages/modules.js', 'renderModules'), { nav: 'account' });
   route('/admin/reset', lazy('./pages/sysreset.js', 'renderReset'), { nav: 'account' });
   // Tem QR của biểu: APP_BASE_URL/#/f/<qr_key>?r=<lần ban hành> (mở bằng Camera rồi chọn mở app, hoặc nút Quét)
   route('/f/:key', async (view, ctx) => {

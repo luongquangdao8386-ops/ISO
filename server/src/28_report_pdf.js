@@ -242,7 +242,7 @@ function layoutVersions_(snap) {
   var vTone = { DRAFT: 'muted', IN_REVIEW: 'amber', APPROVED: 'navy', ISSUED: 'green', SUPERSEDED: 'muted' };
   var rows = [], tones = [];
   if (d.imported) {
-    rows.push([d.imported.rev, labNl_('rpt.note.imported'), labNl_('vstate.ISSUED'), d.imported.file_missing ? lab_('rpt.note.file_missing') : '', '', '', '', dmy_(d.imported.issued_at), dmy_(d.imported.issued_at), '']);
+    rows.push([d.imported.rev, labNl_(d.imported.source === 'TPL' ? 'rpt.note.from_tpl' : 'rpt.note.imported'), labNl_('vstate.ISSUED'), d.imported.file_missing ? lab_('rpt.note.file_missing') : '', '', '', '', dmy_(d.imported.issued_at), dmy_(d.imported.issued_at), '']);
     tones.push(['', '', 'green', d.imported.file_missing ? 'red' : '', '', '', '', '', '', '']);
   }
   d.rows.forEach(function (r) {

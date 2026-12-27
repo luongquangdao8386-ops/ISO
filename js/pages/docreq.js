@@ -6,7 +6,7 @@
 import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session } from '../core.js';
 import { ICON, toast, dialog, $ } from '../ui.js';
 import { byId, recs, items, depts, users, userName, isSecretary, roleLevel, deptWritable, can, canRequest, canDecideReq, canEditReq,
-  canCancelReq, canCreateVersion, VERSION_OPEN, KINDS, curRevOf, docControlOn } from '../data.js';
+  canCancelReq, canCreateVersion, VERSION_OPEN, KINDS, curRevOf, docControlOn, modOn } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, selectInput, bilingualInputs, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
@@ -336,7 +336,7 @@ export async function renderRequest(view, ctx) {
 
 /** Phiếu đề nghị của tài liệu (đang xử lý + gần đây) và nút Đề nghị sửa đổi / hủy */
 export async function itemRequestsCard(it) {
-  if (!(await docControlOn()) || (!isSecretary() && roleLevel() < 2)) return '';
+  if (!modOn('requests') || !(await docControlOn()) || (!isSecretary() && roleLevel() < 2)) return '';
   const list = (await recs('DOCREQ')).filter((r) => r.item_id === it.item_id && !r.archived_at)
     .sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)));
   const open = list.filter((r) => r.state === 'SUBMITTED' || r.state === 'APPROVED');

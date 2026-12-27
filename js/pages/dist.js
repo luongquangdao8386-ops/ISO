@@ -5,7 +5,7 @@
 // Ban hành lần mới (hoặc đặt ✕): bản của lần cũ thành "Cần thu hồi" (tính trên máy theo lần ban hành, như máy chủ).
 import { bi, biText, esc, fmtDate, nameText, uuid } from '../core.js';
 import { ICON, toast, dialog, $, $$ } from '../ui.js';
-import { byId, recs, items, allDepts, users, pickable, userName, isSecretary, roleLevel, curRevOf, distState, distOverdue, distDueSince, docControlOn, can, today } from '../data.js';
+import { byId, recs, items, allDepts, users, pickable, userName, isSecretary, roleLevel, curRevOf, distState, distOverdue, distDueSince, docControlOn, modOn, can, today } from '../data.js';
 import { navigate, refresh } from '../router.js';
 import { afterCommit } from '../app.js';
 import { textInput, dateInput, wireForm, readField, showErrors, writeOnline, writeWithPin, writeFail, busy } from '../form.js';
@@ -233,7 +233,7 @@ export async function renderDistNew(view, { shell, params }) {
 
 /** Bản in đang phát của tài liệu: số nơi / bản đang dùng, cần thu hồi; nút Phát bản in (Thư ký ISO), Sổ phân phối */
 export async function itemDistCard(it) {
-  if (!(await docControlOn()) || (!isSecretary() && roleLevel() < 2)) return '';
+  if (!modOn('dist') || !(await docControlOn()) || (!isSecretary() && roleLevel() < 2)) return '';
   const t = today();
   const list = (await recs('DIST')).filter((d) => d.item_id === it.item_id && d.state === 'ACTIVE');
   const due = list.filter((d) => distState(d, it) === 'DUE');

@@ -165,10 +165,10 @@ test('web: menu trái (màn phiên sau mờ "Sắp có"), Excel xuất đúng kh
   try {
     const { page } = app;
     await login(page);
-    assert.equal(await page.locator('.side .side-item').count(), 18); // 2d: + Đề nghị tài liệu, Phân phối & thu hồi, In tem QR; 2e: + Kho tệp mẫu; 3c: + Sản phẩm không phù hợp; 4c: + Xem xét lãnh đạo; 4.5: + Kiểm tra ISO
+    assert.equal(await page.locator('.side .side-item').count(), 17); // 2d: + Đề nghị tài liệu, Phân phối & thu hồi, In tem QR; 2e: + Kho tệp mẫu; 3c: + Sản phẩm không phù hợp; 4c: + Xem xét lãnh đạo; 4.5: + Kiểm tra ISO; 4.18: − Kết nối (chỉ còn ở Tài khoản → Quản trị)
     assert.equal(await page.locator('.side .side-item[data-nav="versions"]').count(), 1);
     assert.equal(await page.locator('.side .side-item.soon').count(), 0, 'hết mục "Sắp có" (Đánh giá nội bộ có từ 4a)');
-    assert.equal(await page.locator('.side .side-item[data-nav="links"]:not(.soon)').count(), 1);
+    assert.equal(await page.locator('.side .side-item[data-nav="links"]').count(), 0);
     assert.ok(await page.locator('.stats').isVisible());
     assert.ok(await page.locator('.home-depts').isVisible());
     await page.screenshot({ path: path.join(SHOTS, 'home-web.png'), fullPage: true });

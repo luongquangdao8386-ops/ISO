@@ -10,9 +10,10 @@ export const uuid = () => crypto.randomUUID();
 
 /**
  * Máy chủ đã setup + owner (PIN tạm). scope: Phạm vi áp dụng (2e, Settings.scope_depts) — sản phẩm mặc định 'CĐ'; test cũ dùng
- * nhiều bộ phận nên mặc định '' (toàn công ty), test phạm vi truyền scope: 'CĐ'.
+ * nhiều bộ phận nên mặc định '' (toàn công ty), test phạm vi truyền scope: 'CĐ'. modulesOff: chức năng ẩn (d4.18) — sản phẩm mặc định
+ * ẩn 8 mục; test của các mục đó cần hiện nên mặc định '' (hiện hết), modulesOff: null = giữ mặc định của sản phẩm.
  */
-export function freshServer({ envName = 'THU', now, scope = '' } = {}) {
+export function freshServer({ envName = 'THU', now, scope = '', modulesOff = '' } = {}) {
   const env = loadServer();
   if (now) env.clock.offset = Date.parse(now) - Date.now(); // đồng hồ giả đặt trước setup để PIN tạm của owner còn hạn
   env.props.setProperty('ENV', envName);
@@ -23,15 +24,18 @@ export function freshServer({ envName = 'THU', now, scope = '' } = {}) {
   env.g.adminSetupOwner();
   env.g.dbReset_();
   if (scope !== 'CĐ') setScope(env, scope);
+  if (modulesOff !== null) setSetting(env, 'modules_off', modulesOff);
   return env;
 }
 
-/** Đặt Phạm vi áp dụng trực tiếp (không qua API) */
-export function setScope(env, scope) {
+/** Đặt một cài đặt trực tiếp (không qua API) */
+export function setSetting(env, key, value) {
   env.g.dbReset_();
-  env.g.withWriteLock_(() => env.g.writeSetting_('scope_depts', scope, 'TEST'));
+  env.g.withWriteLock_(() => env.g.writeSetting_(key, value, 'TEST'));
   env.g.dbReset_();
 }
+/** Đặt Phạm vi áp dụng trực tiếp (không qua API) */
+export const setScope = (env, scope) => setSetting(env, 'scope_depts', scope);
 
 /** Client giả: giữ device_id, token, epoch */
 export function makeClient(env, deviceId = uuid()) {

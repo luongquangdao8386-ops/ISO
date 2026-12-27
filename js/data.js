@@ -146,6 +146,19 @@ export function scopeBi(key, names) {
   return bi([String(p[0]).split('{D}').join(names.vi), String(p[1] || '').split('{D}').join(names.zh)]);
 }
 
+/* ---------------- Ẩn / hiện chức năng (d4.18, cài đặt modules_off — giống MODULE_KEYS_, MODULE_NEEDS_ của máy chủ) ---------------- */
+
+export const MODULES = ['versions', 'requests', 'dist', 'labels', 'capa', 'ncr', 'audits', 'mreview'];
+/** Mục cần mục khác: phiếu đề nghị → soạn phiên bản; NC, đánh giá nội bộ → phiếu khắc phục */
+export const MODULE_NEEDS = { requests: 'versions', ncr: 'capa', audits: 'capa' };
+/** Các mục đang ẩn. Máy chủ chưa có cài đặt này (trước d4.18) = ẩn cả 8 mục, như mặc định của máy chủ mới */
+export function modulesOff() {
+  const v = (session.settings || {}).modules_off;
+  return v === undefined || v === null ? MODULES.slice() : String(v).split(',').map((x) => x.trim()).filter(Boolean);
+}
+/** Chức năng đang hiện? (khóa không ẩn được: luôn hiện) */
+export const modOn = (key) => !modulesOff().includes(key);
+
 /* ---------------- Kho tệp mẫu (2e) ---------------- */
 
 /** Máy chủ đã lên bản 2e (có tpl.upload trong danh sách quyền của Thư ký ISO / cấp 4, hoặc đã có bảng TPL) */
@@ -414,7 +427,7 @@ export async function distsOf(itemId) {
 /* ---------------- Khắc phục (phiên 3a) — quyền phía client chỉ để ẩn/hiện nút, máy chủ kiểm lại (32_capa.js) ---------------- */
 
 /** Máy chủ đã lên bản 3a (có capa.save trong danh sách quyền) — chưa có thì màn Khắc phục báo cần cập nhật máy chủ */
-export async function capaOn() { return can('capa.save'); }
+export async function capaOn() { return modOn('capa') && can('capa.save'); }
 /** Máy chủ đã lên bản 3b (khiếu nại 8D, SCAR: có capa.reply) — chưa có thì ẩn nút Tiếp nhận khiếu nại / Lập SCAR */
 export async function complaintOn() { return can('capa.reply'); }
 /** Nguồn của phiếu khắc phục nội bộ (3a); khiếu nại khách hàng (8D) và SCAR nhà cung cấp là phiếu có đối tác (3b) */
@@ -475,7 +488,7 @@ export async function capaActsOf(capaId) {
 /* ---------------- Sản phẩm không phù hợp (phiên 3c) — quyền phía client chỉ để ẩn/hiện nút, máy chủ kiểm lại (34_ncr.js) ---------------- */
 
 /** Máy chủ đã lên bản 3c (có ncr.save trong danh sách quyền) — chưa có thì màn Sản phẩm không phù hợp báo cần cập nhật máy chủ */
-export async function ncrOn() { return can('ncr.save'); }
+export async function ncrOn() { return modOn('ncr') && can('ncr.save'); }
 /** Nơi phát hiện */
 export const NCR_STAGES = ['INCOMING', 'PROCESS', 'FINAL', 'STORAGE', 'CUSTOMER', 'OTHER'];
 /** Cách xử lý; nhân nhượng / hủy bỏ chỉ cấp 4 quyết định; làm lại / sửa chữa / hạ cấp phải kiểm tra lại Đạt mới đóng */
@@ -519,7 +532,7 @@ export function ncrNeedsRecheck(n) { return (n && n.decision_json || []).some((l
 /* ---------------- Đánh giá nội bộ (phiên 4a) — quyền phía client chỉ để ẩn/hiện nút, máy chủ kiểm lại (35_iaudit.js) ---------------- */
 
 /** Máy chủ đã lên bản 4a (có iaudit.save trong danh sách quyền) — chưa có thì màn Đánh giá nội bộ báo cần cập nhật máy chủ */
-export async function auditOn() { return can('iaudit.save'); }
+export async function auditOn() { return modOn('audits') && can('iaudit.save'); }
 export const AUDIT_STDS = ['ISO9001', 'ISO14001', 'ISO45001', 'ISO50001', 'BRC'];
 /** Chương trình lập trước khi có ISO 14001/45001/50001 mà không ghi chuẩn: ISO 9001 + BRCGS (như máy chủ AUDIT_STDS_LEGACY_) */
 const AUDIT_STDS_LEGACY = ['ISO9001', 'BRC'];
@@ -612,7 +625,7 @@ export function auditCloseGaps(findings, capaMap) {
 /* ---------------- Xem xét lãnh đạo (phiên 4c) — như máy chủ 37_mreview.js ---------------- */
 
 /** Máy chủ đã lên bản 4c (có mreview.stats trong danh sách quyền) */
-export async function mreviewOn() { return can('mreview.stats'); }
+export async function mreviewOn() { return modOn('mreview') && can('mreview.stats'); }
 /** Đầu vào theo ISO 9001 điều 9.3.2 (a, b, c1…c7, d, e, f) */
 export const MR_INPUTS = ['prev', 'context', 'satisfaction', 'objectives', 'process', 'capa', 'monitoring', 'audit', 'supplier', 'resources', 'risks', 'improve'];
 /** Mục chỉ ghi tay (không có số liệu tự gom) */

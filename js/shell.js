@@ -2,8 +2,9 @@
 import { bi, biText, esc, fmtDate, fmtDateTime, session, badge, L } from './core.js';
 import { ICON, h, $, $$ } from './ui.js';
 import { isIosSafariTab } from './auth.js';
+import { modOn, modulesOff } from './data.js';
 
-/** Nav dưới của iPhone (5 nút): Trang chủ · Danh mục · Quét · Hồ sơ · Tài khoản */
+/** Nav dưới của iPhone (5 nút): Trang chủ · Danh mục · nút giữa (mainBtn) · Hồ sơ · Tài khoản */
 const NAV = [
   { key: 'home', label: 'nav.home', icon: 'home', path: '/' },
   { key: 'catalog', label: 'nav.catalog', icon: 'library', path: '/catalog' },
@@ -32,7 +33,6 @@ export const SIDE = [
   { key: 'ncr', label: 'nav.ncr', icon: 'alert', path: '/ncr', lvl: 2 },
   { key: 'audits', label: 'nav.audits', icon: 'inspections', path: '/audits', lvl: 2 },
   { key: 'mreview', label: 'nav.mreview', icon: 'trend', path: '/mreview', lvl: 3 },
-  { key: 'links', label: 'nav.links', icon: 'link', path: '/links', lvl: 4 },
   { key: 'account', label: 'nav.account', icon: 'user', path: '/account', lvl: 1 }
 ];
 
@@ -41,9 +41,10 @@ export const SIDE = [
 export const SIDE_GROUPS = [
   { key: 'docs', label: 'side.grp.docs', items: ['catalog', 'templates', 'versions', 'requests', 'dist', 'labels'] },
   { key: 'rec', label: 'side.grp.rec', items: ['ready', 'records', 'coverage', 'capa', 'ncr', 'audits', 'mreview'] },
-  { key: 'tools', label: 'side.grp.tools', items: ['reports', 'excel', 'links'] }
+  { key: 'tools', label: 'side.grp.tools', items: ['reports', 'excel'] }
 ];
-const SIDE_SHORT = { requests: 'side.short.requests', dist: 'side.short.dist', ncr: 'tile.ncr', links: 'tile.links' };
+const SIDE_SHORT = { requests: 'side.short.requests', dist: 'side.short.dist', ncr: 'tile.ncr' };
+// Kết nối M&E / Checksheet (chỉ cài một lần): từ d4.18 chỉ còn ở Tài khoản → Quản trị.
 export const groupOf = (key) => (SIDE_GROUPS.find((g) => g.items.includes(key)) || {}).key || '';
 // Mở / đóng nhóm (26/11/2026, người dùng: "mỗi lần vào các tab đều mở ra như này"): chỉ một nhóm mở — nhóm của màn đang xem;
 // sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản: gập hết. Bấm tên nhóm để xem nhóm khác (nhóm đang mở gập lại). Không nhớ trên máy.
@@ -52,7 +53,7 @@ export const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 /** Menu trái: Trang chủ · 3 nhóm (bấm tên nhóm để mở / đóng) · Tài khoản */
 function sideHtml(lvl, sec) {
-  const shown = SIDE.filter((it) => lvl >= it.lvl || (['excel', 'versions', 'records', 'coverage', 'ready', 'requests', 'dist', 'labels', 'capa', 'ncr', 'audits', 'mreview'].includes(it.key) && sec) || (it.key === 'audits' && session.user && session.user.auditor));
+  const shown = SIDE.filter((it) => modOn(it.key)).filter((it) => lvl >= it.lvl || (['excel', 'versions', 'records', 'coverage', 'ready', 'requests', 'dist', 'labels', 'capa', 'ncr', 'audits', 'mreview'].includes(it.key) && sec) || (it.key === 'audits' && session.user && session.user.auditor));
   const item = (it) => `<a class="side-item${it.soon ? ' soon' : ''}" href="#${it.path}" data-nav="${it.key}">${ICON[it.icon]}<span class="side-label">${bi(SIDE_SHORT[it.key] || it.label)}${it.soon ? `<span class="tag soon">${bi('soon.tag')}</span>` : ''}</span></a>`;
   const byKey = new Map(shown.map((it) => [it.key, it]));
   const groups = SIDE_GROUPS.map((g) => {
@@ -65,6 +66,16 @@ function sideHtml(lvl, sec) {
 }
 
 /**
+ * Nút lớn giữa nav iPhone và cuối menu web (d4.18): không dán tem QR (mục In tem QR đang ẩn) thì là Nộp hồ sơ — việc làm nhiều nhất;
+ * cấp 1 không nộp hồ sơ → Kho tệp mẫu. Đang dùng tem → Quét như cũ.
+ */
+export function mainBtn(lvl, sec) {
+  if (modOn('labels')) return { act: 'scan', icon: 'scan', label: 'nav.scan', wide: 'nav.scan_qr' };
+  if (lvl >= 2 || sec) return { act: 'submit', icon: 'upload', label: 'nav.submit', wide: 'item.submit_record', path: '/record/new' };
+  return { act: 'templates', icon: 'folder', label: 'nav.templates_short', wide: 'nav.templates', path: '/templates' };
+}
+
+/**
  * Dựng khung. opts: {env, onScan}. Trả API {view, setScreen, setActive, setSync, setBadge, setSessionWarn}
  */
 export function mountShell(root, { env, onScan }) {
@@ -73,8 +84,8 @@ export function mountShell(root, { env, onScan }) {
   const el = h(`<div class="app">
     <aside class="side" aria-label="${esc(biText('menu.title'))}">
       <div class="side-title">${bi('menu.title')}</div>
-      <nav class="side-nav">${sideHtml(lvl, sec)}</nav>
-      <button type="button" class="scan-btn side-scan" id="side-scan">${ICON.scan}<span>${bi('nav.scan_qr')}</span></button>
+      <nav class="side-nav"></nav>
+      <button type="button" class="scan-btn side-scan" id="side-scan"></button>
     </aside>
     <div class="frame">
       <header class="hdr">
@@ -92,7 +103,7 @@ export function mountShell(root, { env, onScan }) {
     </div>
     <nav class="bnav" aria-label="${esc(biText('menu.title'))}">
       ${NAV.map((n) => {
-        if (n.key === 'scan') return `<button type="button" class="bnav-item bnav-scan" id="bnav-scan"><span class="bnav-scan-box">${ICON.scan}</span><span class="bnav-label">${bi(n.label)}</span></button>`;
+        if (n.key === 'scan') return `<button type="button" class="bnav-item bnav-scan" id="bnav-scan"></button>`;
         return `<button type="button" class="bnav-item" data-nav="${n.key}" data-path="${n.path}">${ICON[n.icon]}<span class="bnav-label">${bi(n.label)}</span></button>`;
       }).join('')}
     </nav>
@@ -116,11 +127,14 @@ export function mountShell(root, { env, onScan }) {
     g.classList.toggle('open', on);
     $('.side-grp-h', g).setAttribute('aria-expanded', String(on));
   });
-  $$('.side-grp-h', el).forEach((b) => b.addEventListener('click', () => {
+  $('.side-nav', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.side-grp-h');
+    if (!b) return;
     const g = b.closest('.side-grp');
     openOnly(g.classList.contains('open') ? '' : g.dataset.grp);
-  }));
-  let activeKey = null;
+  });
+  let activeKey = null, modSig = null, mid = null;
+  const badges = {};
   /** Số đỏ trên tên nhóm = tổng số đỏ của các mục trong nhóm (thấy cả khi nhóm đang đóng) */
   const groupBadges = () => $$('.side-grp', el).forEach((g) => {
     const n = $$('.side-item .nav-badge', g).reduce((a, x) => a + (parseInt(x.textContent, 10) || 0), 0);
@@ -128,8 +142,13 @@ export function mountShell(root, { env, onScan }) {
     b.hidden = !n;
     b.textContent = n > 99 ? '99+' : String(n || '');
   });
-  $('#bnav-scan', el).addEventListener('click', () => onScan && onScan());
-  $('#side-scan', el).addEventListener('click', () => onScan && onScan());
+  const onMid = () => {
+    if (!mid.path) { if (onScan) onScan(); return; }
+    if (location.hash === '#' + mid.path) { view.scrollTop = 0; window.scrollTo(0, 0); }
+    import('./router.js').then((r) => r.navigate(mid.path));
+  };
+  $('#bnav-scan', el).addEventListener('click', onMid);
+  $('#side-scan', el).addEventListener('click', onMid);
   $('#hdr-back', el).addEventListener('click', () => { if (onBack) onBack(backTarget); });
   $('#hdr-status', el).addEventListener('click', () => import('./router.js').then((r) => r.navigate('/account')));
 
@@ -158,8 +177,23 @@ export function mountShell(root, { env, onScan }) {
       if (hash !== screenHash) { screenHash = hash; view.scrollTop = 0; window.scrollTo(0, 0); }
     },
     setBackHandler(fn) { onBack = fn; },
+    /** Menu trái và nút giữa theo các chức năng đang hiện; Quản trị vừa đổi Ẩn / hiện chức năng thì vẽ lại, giữ nhóm đang mở và số đỏ */
+    applyModules() {
+      const sig = modulesOff().join(',');
+      if (sig === modSig) return;
+      modSig = sig;
+      mid = mainBtn(lvl, sec);
+      $('.side-nav', el).innerHTML = sideHtml(lvl, sec);
+      $('#side-scan', el).innerHTML = `${ICON[mid.icon]}<span>${bi(mid.wide)}</span>`;
+      $('#bnav-scan', el).innerHTML = `<span class="bnav-scan-box">${ICON[mid.icon]}</span><span class="bnav-label">${bi(mid.label)}</span>`;
+      ['#side-scan', '#bnav-scan'].forEach((x) => { $(x, el).dataset.act = mid.act; });
+      const act = activeKey;
+      if (act !== null) { activeKey = null; api.setActive(act); }
+      Object.keys(badges).forEach((k) => api.setBadge(k, badges[k]));
+    },
     /** Số đỏ trên mục điều hướng (việc chờ xử lý — phiên 1b, 1c); 0 thì ẩn */
     setBadge(key, n) {
+      badges[key] = n;
       $$(`[data-nav="${key}"]`, el).forEach((x) => {
         let b = x.querySelector('.nav-badge');
         if (!n) { if (b) b.remove(); return; }
@@ -200,5 +234,6 @@ export function mountShell(root, { env, onScan }) {
       $('#st-relogin', s).addEventListener('click', onRelogin);
     }
   };
+  api.applyModules();
   return api;
 }

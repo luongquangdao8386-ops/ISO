@@ -75,6 +75,13 @@ var SUB_MSG = {
   TEXT_TOO_LONG: ['Nội dung quá dài (tối đa 20 000 ký tự), hãy rút gọn hoặc đính kèm tệp', '内容过长（最多20000个字符），请精简或改为附件'],
   VERSION_OPEN: ['Biểu đang có phiên bản soạn/chờ duyệt/chờ ban hành — xử lý bản đó trước', '该表单已有编写中/待审批/待发布的版本，请先处理'],
   PDF_REQUIRED: ['Cần tải PDF của phiên bản trước', '请先上传该版本的PDF'],
+  VERSION_OWNED: ['Biểu này ban hành bằng Phiên bản (có tệp PDF) — hiện lại chức năng Phiên bản để soạn lần mới', '该表单通过“版本”（PDF文件）发布——请显示“版本”功能后编写新版'],
+  TPL_NONE: ['Biểu chưa có mẫu trong Kho tệp mẫu', '模板库中尚无此表单的模板'],
+  ITEM_ISSUED: ['Biểu đã ban hành', '该表单已发布'],
+  ITEM_NOT_ISSUED: ['Biểu chưa ban hành', '该表单尚未发布'],
+  ISSUE_UNDO: ['Chỉ bỏ ban hành được biểu đã ban hành thẳng từ Kho tệp mẫu', '仅可撤销从模板库直接发布的表单'],
+  ISSUE_DATE: ['Ngày ban hành không hợp lệ hoặc sau hôm nay', '发布日期无效或晚于今天'],
+  RECORDS_FROM: ['Ngày bắt đầu tính hồ sơ phải từ ngày ban hành trở đi (tối đa 1 năm tới)', '开始计算记录的日期不得早于发布日期（最多一年内）'],
   ITEM_NA: ['Biểu đang Không áp dụng (✕) — dùng lại trước', '该表单为不适用（✕），请先恢复使用'],
   FILE_MISSING: ['Tệp không còn trên Drive của máy chủ', '服务器云端硬盘上的文件已不存在'],
   // Hồ sơ (phiên 1c)

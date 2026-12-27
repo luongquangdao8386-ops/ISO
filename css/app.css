@@ -1962,3 +1962,22 @@ html.bg-home .home-hero, html.bg-home .cs-hero { background-image: var(--bg-home
   .rd-act { flex-direction: row; width: 100%; }
   .rd-act .btn { flex: 1 1 0; justify-content: center; }
 }
+
+/* Ban hành thẳng từ Kho tệp mẫu, Ẩn / hiện chức năng (d4.18) */
+.iss-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-left: 4px solid #2E8B57; }
+.iss-card > div { flex: 1 1 260px; min-width: 0; }
+.iss-tools { align-items: center; margin: 8px 0 4px; }
+.iss-tools strong { flex: 1 1 auto; }
+.iss-list { list-style: none; margin: 0; padding: 0; max-height: 38vh; overflow-y: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line, #DCE2E8); border-radius: 10px; }
+.iss-g { padding: 6px 10px; background: #F6F8FA; font-size: 0.75rem; font-weight: 700; color: var(--graphite); }
+.modal .iss-list .iss-row { margin: 0; }
+.iss-row { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 8px 10px; border-top: 1px solid #EEF1F4; font-size: 0.875rem; cursor: pointer; }
+.iss-row input, .mod-row input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--navy); }
+.mod-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.mod-list .mod-row { margin: 0; }
+.mod-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line, #DCE2E8); border-radius: 12px; cursor: pointer; }
+.mod-row.on { border-color: var(--navy); background: #F3F7FB; }
+.mod-row:not(.on) .mod-ic, .mod-row:not(.on) .mod-txt > strong { opacity: 0.6; }
+.mod-ic svg { width: 24px; height: 24px; color: var(--navy); }
+.mod-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+@media (min-width: 900px) { .mod-list { grid-template-columns: 1fr 1fr; } }

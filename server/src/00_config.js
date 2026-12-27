@@ -5,7 +5,7 @@
  * ===================================================================== */
 
 var APP_ID = 'ISO';
-var SERVER_VERSION = '1.0.0-d4.17';
+var SERVER_VERSION = '1.0.0-d4.18';
 var API_CONTRACT_VERSION = '1.0';
 var SCHEMA_VERSION = '1.0.14';
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -27,6 +27,14 @@ var OFF_DATES_DEFAULT_ = ['2027-01-01', '2027-04-16', '2027-04-30', '2027-05-01'
   .concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(function (n) { return { d: '2027-02-' + (n < 10 ? '0' : '') + n, t: 'TET' }; }))
   .sort(function (a, b) { return a.d < b.d ? -1 : 1; });
 var OFF_DATE_KINDS_ = ['HOLIDAY', 'TET'];
+
+/**
+ * Chức năng ẩn / hiện được (d4.18, 41_issue.js): app chỉ dùng để lưu giữ giấy tờ nên mặc định ẩn các mục vận hành; bật lại ở Quản trị →
+ * Ẩn / hiện chức năng. MODULE_NEEDS_: mục cần mục khác (phiếu đề nghị → soạn phiên bản; NC, đánh giá nội bộ → phiếu khắc phục) —
+ * ẩn mục kia thì mục này ẩn theo. Giống MODULES, MODULE_NEEDS trong js/data.js.
+ */
+var MODULE_KEYS_ = ['versions', 'requests', 'dist', 'labels', 'capa', 'ncr', 'audits', 'mreview'];
+var MODULE_NEEDS_ = { requests: 'versions', ncr: 'capa', audits: 'capa' };
 
 /**
  * Settings mặc định.
@@ -73,6 +81,8 @@ var SETTINGS_DEFAULTS = [
   // Phạm vi áp dụng (2e, người dùng chốt 12/11/2026 "chỉ phạm vi cơ điện"): app chỉ quản lý biểu/tài liệu của các bộ phận này —
   // biểu ngoài phạm vi ẩn với mọi người (không xóa), nhập Excel tổng bỏ qua dòng ngoài phạm vi. Trống = toàn công ty.
   ['scope_depts', 'STRING', 'CĐ', true, 1, 'Phạm vi áp dụng: mã bộ phận app quản lý, cách nhau dấu phẩy (trống = toàn công ty)', '适用范围：应用管理的部门代码，用逗号分隔（空=全公司）'],
+  // d4.18: chức năng đang ẩn — sửa ở màn Ẩn / hiện chức năng (/admin/modules)
+  ['modules_off', 'STRING', MODULE_KEYS_.join(','), true, 1, 'Chức năng đang ẩn (trống = hiện hết) — đặt ở màn Ẩn / hiện chức năng', '已隐藏的功能（空=全部显示）——在“隐藏/显示功能”页面设置'],
   // ISO (mục 10 đặc tả, chốt 06/11/2026)
   ['doc_review_months', 'INT', 12, true, 1, 'Chu kỳ rà soát tài liệu (tháng)', '文件评审周期（月）'],
   ['review_warn_days', 'INT', 30, true, 1, 'Báo tài liệu sắp đến hạn rà soát trước (ngày)', '文件评审到期提前提醒（天）'],

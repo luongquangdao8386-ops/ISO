@@ -3,7 +3,6 @@
 // biểu nơi làm M&E / Checksheet chưa nhận ngày nào (để soát mã biểu bên app kia). App ISO chỉ đọc, không ghi sang M&E / Checksheet.
 import { api, bi, biText, esc, badge, fmtDate, fmtDateTime, nameText, resMsg } from '../core.js';
 import { $, ICON, toast, dialog } from '../ui.js';
-import { isWide } from '../shell.js';
 import { roleLevel, can, items, recs, evidenceSources, periodTypeOf } from '../data.js';
 import { writeWithPin, writeOnline, busy } from '../form.js';
 import { syncNow } from '../app.js';
@@ -91,7 +90,7 @@ async function itemsCard() {
 
 export async function renderLinks(view, ctx) {
   const { shell } = ctx;
-  shell.setScreen({ title: 'nav.links', back: isWide() ? null : '/account' });
+  shell.setScreen({ title: 'nav.links', back: '/account' });
   if (roleLevel() < 4) {
     view.innerHTML = `<div class="card empty-state">${ICON.link}<p class="muted">${bi('link.no_access')}</p></div>`;
     return;

@@ -7,7 +7,7 @@
 import { bi, biText, esc, fmtDate, fmtNumber, session, nameText } from '../core.js';
 import { brandHtml, ICON } from '../ui.js';
 import { isWide } from '../shell.js';
-import { recordsDoneMap, items, recs, roleLevel, isSecretary, today, weekday, catalogSummary, canSeeRecords, recordStatusMap, recordsOn, recordWeek, docControlOn, tplActive, scopeNames, scopeBi, capaOn, capaOverdue, ncrOn, ncrOverdue, auditOn, canSeeAudits, auditLate, mreviewOn, mrDecisions } from '../data.js';
+import { recordsDoneMap, items, recs, roleLevel, isSecretary, today, weekday, catalogSummary, canSeeRecords, recordStatusMap, recordsOn, recordWeek, docControlOn, modOn, tplActive, scopeNames, scopeBi, capaOn, capaOverdue, ncrOn, ncrOverdue, auditOn, canSeeAudits, auditLate, mreviewOn, mrDecisions } from '../data.js';
 import { queueItems } from '../sync.js';
 import { pendingFor } from '../pending.js';
 import { missingMandatory, ISO_STDS } from '../coverage.js';
@@ -51,6 +51,7 @@ async function pendingHtml() {
     [p.aud_close.length, 'home.pend_aud_close', p.aud_close.length === 1 ? '/audit/' + encodeURIComponent(p.aud_close[0].audit_id) : '/audits', ''],
     [p.capa_reply.length, 'home.pend_capa_reply', p.capa_reply.length === 1 ? '/capa/' + encodeURIComponent(p.capa_reply[0].capa_id) : '/capa?f=mine', 't-red-text'],
     [p.drafts.length, 'home.pend_drafts', '/versions?f=drafts', ''],
+    [p.to_issue.length, 'home.pend_to_issue', '/templates', ''],
     [p.nofile.length, 'home.no_file_n', '/catalog?f=nofile', ''],
     [p.review_due.length, 'home.pend_review_due', '/catalog?f=review', '']
   ].filter((r) => r[0]);
@@ -141,8 +142,10 @@ function wireWeek(view) {
 }
 
 /** Lưới ô module (3 cột như M&E); ô của đợt sau mờ "Sắp có" */
-/** Ô ở Trang chủ (25/11/2026, người dùng thấy nhiều ô): 8 ô hay dùng + "Tất cả chức năng"; Nháp chờ gửi chỉ khi có nháp */
+/** Ô ở Trang chủ (25/11/2026, người dùng thấy nhiều ô): 8 ô hay dùng + "Tất cả chức năng"; Nháp chờ gửi chỉ khi có nháp. d4.18: ẩn bớt
+ *  mục rồi mà tất cả vừa một lưới (≤ 9 ô) thì hiện đủ, bỏ ô "Tất cả chức năng". */
 const HOME_KEYS = ['ready', 'catalog', 'templates', 'records', 'coverage', 'capa', 'audits', 'reports'];
+const HOME_ALL = HOME_KEYS.concat(['excel', 'versions', 'requests', 'dist', 'labels', 'ncr', 'mreview']);
 
 function tileHtml(x) {
   return `<a class="tile${x.soon ? ' soon' : ''}${x.key === 'all' ? ' tile-all' : ''}" href="#${x.href}">${ICON[x.icon]}<span class="tile-label">${bi('tile.' + x.key)}</span>${x.soon ? `<span class="tile-count tag soon">${bi('soon.tag')}</span>` : (x.tail ? `<span class="tile-count">${x.tail}</span>` : '')}</a>`;
@@ -152,6 +155,8 @@ const gridOf = (tiles) => `<section class="grid9" aria-label="${esc(biText('menu
 /** Lưới ô của Trang chủ */
 async function gridHtml(list) {
   const { tiles, q } = await allTiles(list);
+  const rest = tiles.filter((x) => x.key !== 'drafts');
+  if (rest.length <= 9) return gridOf(HOME_ALL.map((k) => rest.find((x) => x.key === k)).filter(Boolean).concat(q ? tiles.filter((x) => x.key === 'drafts') : []));
   const main = HOME_KEYS.map((k) => tiles.find((x) => x.key === k)).filter(Boolean);
   const all = { key: 'all', icon: 'more', href: '/menu', tail: bi('home.all_n', { N: tiles.length }) };
   return gridOf(main.concat([all], q ? tiles.filter((x) => x.key === 'drafts') : []));
@@ -240,9 +245,8 @@ async function allTiles(list) {
     { key: 'ncr', icon: 'alert', href: '/ncr', show: (lvl >= 2 || sec) && nOn, tail: ncrTail },
     { key: 'audits', icon: 'inspections', href: '/audits', show: canSeeAudits(), soon: aOn ? 0 : 1, tail: audTail },
     { key: 'mreview', icon: 'trend', href: '/mreview', show: (lvl >= 3 || sec) && mOn, tail: mrTail },
-    { key: 'links', icon: 'link', href: '/links', lvl: 4 },
     { key: 'drafts', icon: 'sync', href: '/account/drafts', tail: q ? bi('sync.queued_count', { N: q }) : bi('home.none_drafts') }
-  ].filter((x) => (x.show !== undefined ? x.show : !x.lvl || lvl >= x.lvl));
+  ].filter((x) => modOn(x.key)).filter((x) => (x.show !== undefined ? x.show : !x.lvl || lvl >= x.lvl));
   return { tiles, q };
 }
 

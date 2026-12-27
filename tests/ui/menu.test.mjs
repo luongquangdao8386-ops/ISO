@@ -40,12 +40,12 @@ test('iPhone: Trang chủ 9 ô → Tất cả chức năng: 3 nhóm, đủ ô; b
     assert.deepEqual(await hrefs(page, '.grid9 .tile'), ['#/ready', '#/catalog', '#/templates', '#/records', '#/coverage', '#/capa', '#/audits', '#/reports', '#/menu']);
     assert.equal(await page.locator('.grid9 .tile[href="#/account/drafts"]').count(), 0, 'không có nháp → không có ô Nháp chờ gửi');
     const all = page.locator('.grid9 .tile[href="#/menu"]');
-    assert.match(await all.innerText(), /Tất cả chức năng[\s\S]*全部功能[\s\S]*17 mục/);
+    assert.match(await all.innerText(), /Tất cả chức năng[\s\S]*全部功能[\s\S]*16 mục/);
     await all.click();
     await page.waitForSelector('.menu-all');
     assert.deepEqual(await page.locator('.menu-grp-h').allInnerTexts(), ['TÀI LIỆU · 文件', 'HỒ SƠ & ĐÁNH GIÁ · 记录与评审', 'CÔNG CỤ · 工具']);
     assert.deepEqual(await hrefs(page, '.menu-all .grid9 .tile'), ['#/catalog', '#/templates', '#/versions', '#/requests', '#/dist', '#/labels',
-      '#/ready', '#/records', '#/coverage', '#/capa', '#/ncr', '#/audits', '#/mreview', '#/reports', '#/excel', '#/links', '#/account/drafts']);
+      '#/ready', '#/records', '#/coverage', '#/capa', '#/ncr', '#/audits', '#/mreview', '#/reports', '#/excel', '#/account/drafts']);
     assert.ok(await noOverflow(page));
     await page.screenshot({ path: path.join(SHOTS, 'menu-iphone.png'), fullPage: true });
     await page.click('.menu-all .tile[href="#/ncr"]');
@@ -63,7 +63,7 @@ test('web: menu trái 3 nhóm — chỉ một nhóm mở: nhóm của màn đang
     const openGrps = () => page.locator('.side-grp.open').evaluateAll((els) => els.map((e) => e.dataset.grp));
     assert.deepEqual(await page.locator('.side-grp').evaluateAll((els) => els.map((e) => e.dataset.grp)), ['docs', 'rec', 'tools']);
     assert.deepEqual(await visibleSide(page), ['home', 'account'], 'mới vào: chỉ Trang chủ, tên 3 nhóm, Tài khoản');
-    assert.equal(await page.locator('.side .side-item').count(), 18);
+    assert.equal(await page.locator('.side .side-item').count(), 17);
     // Bấm tên nhóm Tài liệu → mở; vào Danh mục → vẫn chỉ Tài liệu mở
     await page.click('.side-grp[data-grp="docs"] .side-grp-h');
     assert.deepEqual(await visibleSide(page), ['home', 'catalog', 'templates', 'versions', 'requests', 'dist', 'labels', 'account']);
@@ -95,7 +95,7 @@ test('web: menu trái 3 nhóm — chỉ một nhóm mở: nhóm của màn đang
     // Đang ở một màn, bấm mở nhóm khác để xem: giữ nguyên tới khi chuyển màn (đồng bộ vẽ lại không gập)
     await page.click('.side-grp[data-grp="tools"] .side-grp-h');
     assert.deepEqual(await openGrps(), ['tools']);
-    assert.match(await page.innerText('.side-item[data-nav="links"]'), /^Kết nối · 连接$/);
+    assert.equal(await page.locator('.side-item[data-nav="links"]').count(), 0, 'Kết nối: chỉ ở Tài khoản → Quản trị (d4.18)');
     // Bấm tên nhóm đang mở → gập
     await page.click('.side-grp[data-grp="tools"] .side-grp-h');
     assert.deepEqual(await openGrps(), []);
@@ -132,7 +132,7 @@ test('web: menu trái 3 nhóm — chỉ một nhóm mở: nhóm của màn đang
     await login(page, 'TC', '583923');
     assert.deepEqual(await page.locator('.side-grp').evaluateAll((els) => els.map((e) => e.dataset.grp)), ['docs', 'tools']);
     assert.deepEqual(await page.locator('.side-grp[data-grp="docs"] .side-item').evaluateAll((els) => els.map((e) => e.dataset.nav)), ['catalog', 'templates']);
-    assert.deepEqual(await hrefs(page, '.grid9 .tile'), ['#/catalog', '#/templates', '#/reports', '#/menu']);
+    assert.deepEqual(await hrefs(page, '.grid9 .tile'), ['#/catalog', '#/templates', '#/reports'], 'ít mục: hiện đủ, không cần Tất cả chức năng');
     assert.deepEqual(app.consoleErrors, []);
   } finally { await app.close(); }
 });

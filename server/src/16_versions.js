@@ -428,7 +428,7 @@ function itemSetNa_(ctx) {
       } else {
         if (row.status !== 'NA') throw stateInvalid_();
         var back = ITEM_STATUS_.indexOf(row.na_prev_status) >= 0 && row.na_prev_status !== 'NA' ? row.na_prev_status : '';
-        row.status = back || (row.current_version_id || (row.issued_source === 'IMPORT' && row.issued_at) ? 'ISSUED' : 'NONE');
+        row.status = back || (row.current_version_id || ((row.issued_source === 'IMPORT' || row.issued_source === 'TPL') && row.issued_at) ? 'ISSUED' : 'NONE');
         row.na_reason = '';
         row.na_prev_status = '';
       }

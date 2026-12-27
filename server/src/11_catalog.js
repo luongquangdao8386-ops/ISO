@@ -273,7 +273,7 @@ function cmpVal_(v) {
 
 /** Biểu có phiên bản hiện hành, hoặc đang soạn / chờ duyệt / chờ ban hành: tình trạng, lần, ngày ban hành do luồng phiên bản quyết định */
 function versionOwned_(cur, open) {
-  return !!cur && !!(cur.current_version_id || (open && open[cur.item_id]));
+  return !!cur && !!(cur.current_version_id || cur.issued_source === 'TPL' || (open && open[cur.item_id]));
 }
 
 /** item_id → true của các biểu đang có phiên bản mở */

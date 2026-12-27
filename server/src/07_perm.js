@@ -49,6 +49,8 @@ var ACTION_TABLE_ = [
   'version.cancel|2|net|W',
   'item.setNa|X|pin|W',
   'item.review|X|pin|W',
+  // d4.18: ban hành thẳng biểu đã có mẫu trong Kho tệp mẫu (nhiều biểu một lần), ban hành lần mới, bỏ ban hành
+  'item.issue|X|pin|W',
   'doc.upload|2|offline|W',
   'doc.get|1|net|R',
   // Hồ sơ (phiên 1c): nộp được khi mất mạng; trả lại — trưởng bộ phận trong bộ phận, Thư ký ISO, cấp 4 (kiểm ở PRECHECK_ trước PIN)

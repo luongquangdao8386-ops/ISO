@@ -32,6 +32,14 @@ export function readyRows(items, byItem, doneMap) {
   return { rows, na };
 }
 
+/** Có mẫu để in: tệp trong Kho tệp mẫu, hoặc in từ app M&E / Checksheet (giống itemHasForm_ của máy chủ) */
+export const hasForm = (it, byItem) => it.where === 'ME' || it.where === 'CS' || !!((byItem && byItem.get(it.item_id)) || []).length;
+
+/** Ban hành thẳng được (d4.18, giống itemIssueBlock_ của máy chủ): ○ ◐ có mẫu; ● nhập từ Excel chưa có tệp mà Kho đã có mẫu */
+export function canIssue(it, have, hasOpenVersion) {
+  return have && it.status !== 'NA' && !hasOpenVersion && !it.current_version_id && (it.status !== 'ISSUED' || !!it.file_missing);
+}
+
 /** Đếm: {total, have, missing, pct (0–100, một số lẻ), TPL, ME, CS, done, todo, donePct} */
 export function readySummary(rows) {
   const out = { total: rows.length, have: 0, missing: 0, pct: 0, TPL: 0, ME: 0, CS: 0, done: 0, todo: 0, donePct: 0 };

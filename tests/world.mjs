@@ -189,6 +189,7 @@ export function requests(w) {
     'version.save': [{ version_id: id.verReturned, change_summary_vi: 'Đổi' }, V(id.verReturned)], 'version.submit': [{ version_id: id.verReturned }, V(id.verReturned)],
     'version.approve': [{ version_id: id.verReview }, V(id.verReview)], 'version.return': [{ version_id: id.verReview, reason: 'x' }, V(id.verReview)],
     'version.issue': [{ version_id: id.verApproved }, V(id.verApproved)], 'version.cancel': [{ version_id: id.verReturned, reason: 'x' }, V(id.verReturned)],
+    'item.issue': [{ item_ids: [it.item_id] }, ev('Items', 'item_id', it.item_id)],
     'item.setNa': [{ item_id: it.item_id, na: true, reason: 'x' }, ev('Items', 'item_id', it.item_id)], 'item.review': [{ item_id: it.item_id }, ev('Items', 'item_id', it.item_id)],
     'doc.upload': [{ document_id: uuid(), entity_type: 'RECORD', entity_id: id.rec, kind: 'PHOTO', page_no: 2, mime_type: 'image/jpeg', file_name: 'a.jpg', content_b64: fakeJpegB64() }],
     'doc.get': [{ document_id: photo }],

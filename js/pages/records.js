@@ -4,7 +4,7 @@
 // Tình trạng tính trên máy (js/periods.js, giống record.status của máy chủ) từ dữ liệu đã đồng bộ + hồ sơ đang chờ gửi.
 import { bi, biText, esc, fmtDate, fmtDateTime, badge, nameText, uuid, session, blobToB64, b64ToBytes, resMsg } from '../core.js';
 import { ICON, toast, dialog, $, setViewHtml, wireSearch, freshFilters, listChunk, wireMore } from '../ui.js';
-import { byId, items, depts, users, userName, today, seesAll, myDepts, itemHay, foldVi, canSeeRecords, canSubmitRecord, canReturnRecord,
+import { byId, items, depts, users, userName, today, modOn, seesAll, myDepts, itemHay, foldVi, canSeeRecords, canSubmitRecord, canReturnRecord,
   canRecordFiles, recordCheck, periodTypeOf, recordsOf, recordStatusMap, invalidateRecordStatus, invalidate, recordsOn, evidenceOf, roleLevel } from '../data.js';
 import { enqueue, enqueueAll, queueItems, localFail } from '../sync.js';
 import { navigate, refresh } from '../router.js';
@@ -269,8 +269,8 @@ async function renderPicker(view, ctx) {
     const rows = list.filter((it) => !q.length || q.every((w) => itemHay(it).includes(w)));
     const { shown, more } = listChunk('rec-pick', rows, pickState.q);
     setViewHtml(view, `<div class="rec-pick">
-      <p class="muted small">${bi('rec.pick_hint')}</p>
-      <div class="row"><button type="button" class="btn primary" id="rp-scan">${ICON.scan}<span>${bi('nav.scan_qr')}</span></button></div>
+      <p class="muted small">${bi(modOn('labels') ? 'rec.pick_hint' : 'rec.pick_hint_noqr')}</p>
+      ${modOn('labels') ? `<div class="row"><button type="button" class="btn primary" id="rp-scan">${ICON.scan}<span>${bi('nav.scan_qr')}</span></button></div>` : ''}
       <div class="search-row"><div class="field search">${ICON.search}<input id="rp-q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${esc(biText('cat.search_ph'))}" value="${esc(pickState.q)}"></div></div>
       ${rows.length ? `<ul class="cat-list">${shown.map((it) => { const s = sm.get(it.item_id); return `<li><a class="cat-row" href="#/record/new?item=${encodeURIComponent(it.item_id)}">
         <span class="cat-top"><span class="code">${esc(it.code)}</span>${s.overdue ? badge('cell.LATE') : statusDot(it.status)}</span>

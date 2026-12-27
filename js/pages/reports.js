@@ -9,7 +9,7 @@
 import { api, bi, biText, esc, nameText, resMsg, uuid, b64ToBytes, fmtDateTime, fmtDate, session } from '../core.js';
 import { $, ICON, toast, dialog, freshFilters } from '../ui.js';
 import { isWide } from '../shell.js';
-import { items, depts, recs, can, seesAll, canSeeRecords, isSecretary, today, capaOn, capaForms, capaDefaultForm, ncrOn, auditOn, mreviewOn, canSeeMreview } from '../data.js';
+import { items, depts, recs, can, seesAll, canSeeRecords, isSecretary, today, modOn, capaOn, capaForms, capaDefaultForm, ncrOn, auditOn, mreviewOn, canSeeMreview } from '../data.js';
 import { busy } from '../form.js';
 import { openFile } from '../files.js';
 import { reportLogo } from '../report-logo.js';
@@ -225,7 +225,7 @@ export async function renderReports(view, ctx) {
   const mrList = (await recs('MREVIEW')).filter((r) => !r.archived_at && r.state !== 'CANCELLED' && canSeeMreview(r)).sort((a, b) => String(b.code).localeCompare(String(a.code)));
   const mrMap = new Map(mrList.map((r) => [r.review_id, r]));
   if (!mrMap.has(state.mr)) state.mr = mrList.length ? mrList[0].review_id : '';
-  const kindOk = (k) => kindAllowed(k) && (k !== 'CAPA' || capaReady) && (k !== 'NCR' || ncrReady) && (k !== 'AUDIT' || (audReady && progList.length > 0)) &&
+  const kindOk = (k) => kindAllowed(k) && modOn({ VERSIONS: 'versions', DIST: 'dist', DOCREQ: 'requests' }[k]) && (k !== 'CAPA' || capaReady) && (k !== 'NCR' || ncrReady) && (k !== 'AUDIT' || (audReady && progList.length > 0)) &&
     (k !== 'MREVIEW' || (mrReady && mrList.length > 0));
   if (!kindOk(state.kind)) state.kind = 'CATALOG';
   const all = await items();

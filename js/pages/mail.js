@@ -4,7 +4,7 @@
 import { api, bi, esc, badge, fmtDate, fmtDateTime, resMsg } from '../core.js';
 import { $, $$, ICON, toast, dialog } from '../ui.js';
 import { isWide } from '../shell.js';
-import { roleLevel, can } from '../data.js';
+import { roleLevel, can, modOn } from '../data.js';
 import { writeWithPin, writeFail, busy } from '../form.js';
 import { dialogUnsent } from '../keep.js';
 
@@ -89,9 +89,12 @@ function previewCard(d) {
     ${groups || `<p class="muted">${bi('mail.preview_none')}</p>`}</section>`;
 }
 
+/** Loại thư thuộc mục nào: mục đang ẩn thì máy chủ không nhắc (MAIL_MODULE_) */
+const KIND_MODULE = { VERSION_WAIT: 'versions', CAPA_DUE: 'capa', CAPA_VERIFY: 'capa', CAPA_REPLY: 'capa', NCR_DECIDE: 'ncr', NCR_DUE: 'ncr', AUDIT_SOON: 'audits' };
+
 function rulesCard(d) {
   return `<section class="card"><h2>${bi('mail.rules_title')}</h2><ul class="plain small">
-    ${KINDS.map((k) => `<li>${badge('mail.kind_short.' + k)} ${bi('mail.rule.' + k, { N: d.settings.version_wait_days })}</li>`).join('')}</ul></section>`;
+    ${KINDS.filter((k) => modOn(KIND_MODULE[k])).map((k) => `<li>${badge('mail.kind_short.' + k)} ${bi('mail.rule.' + k, { N: d.settings.version_wait_days })}</li>`).join('')}</ul></section>`;
 }
 
 function canResend(l) {

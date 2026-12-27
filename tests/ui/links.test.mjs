@@ -72,8 +72,9 @@ test('web: Kết nối → thử sai mã (app kia từ chối) → thử đúng 
     await page.waitForSelector('.rg');
     assert.equal(await cellStates(page, 'BM-CĐ-04-03'), null, 'chưa nối: biểu M&E không có trong bảng kỳ');
     assert.ok((await page.textContent('.rg-app')).includes('chưa nối'));
-    // Menu trái → Kết nối
-    await sideClick(page, 'links');
+    // Tài khoản → Quản trị → Kết nối (d4.18: không còn ở menu trái)
+    await sideClick(page, 'account');
+    await page.click('.acc a[href="#/links"], a[href="#/links"]');
     await page.waitForSelector('#lk-ME');
     assert.ok((await page.textContent('#lk-ME')).includes('Chưa nối'));
     assert.ok((await page.textContent('#lk-CS')).includes('Chưa nối'));

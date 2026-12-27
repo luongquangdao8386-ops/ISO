@@ -174,6 +174,7 @@ function parseSettingInput_(def, v) {
   if (key === 'min_client_version' && (!appVersionParts_(s) || cmpAppVersion_(s, SERVER_VERSION) > 0)) throw bad();
   if (key === 'records_start_date' && s && !isDateStr_(s)) throw bad();
   if (key === 'scope_depts') return normScopeDepts_(s);
+  if (key === 'modules_off') return normModulesOff_(s);
   // Ngày nghỉ hằng tuần: "7" (Chủ nhật), "6,7"… hoặc trống; nghỉ cả 7 ngày thì không biểu nào còn hạn nộp → không nhận
   if (key === 'off_weekdays') {
     var wds = s ? s.split(',').map(function (x) { return x.trim(); }) : [];
@@ -357,7 +358,7 @@ function healthRows_() {
   var gm = mailHealth_(st);
   add('gmail', gm[0], gm[1], gm[2]);
   var nofile = items.filter(function (it) { return it.status === 'ISSUED' && it.file_missing; }).length;
-  add('file_missing', true, nofile, nofile ? 'Biểu ● chưa có tệp: Danh mục → lọc Chưa có tệp → Gắn tệp' : '');
+  add('file_missing', true, nofile, nofile ? 'Biểu ● chưa có tệp: tải mẫu lên Kho tệp mẫu rồi bấm Ban hành các biểu có mẫu' : '');
   var today = todayVN_();
   var overdue = items.filter(function (it) { return it.status === 'ISSUED' && it.review_due && it.review_due < today; }).length;
   add('review_overdue', !overdue, overdue, overdue ? 'Tài liệu quá hạn rà soát: rà soát rồi bấm Đã rà soát, hoặc soạn phiên bản mới' : '');
