@@ -162,7 +162,7 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 ## CẬP NHẬT LÊN BẢN 4.18 (1.0.0-d4.18, App gọn, chỉ lưu giấy tờ) — dán Code.gs, không cần migrateSchema
 
 App chỉ để lưu giữ giấy tờ đối ứng ISO nên ẩn các chức năng vận hành, và ban hành biểu ngay từ Kho tệp mẫu. **Chỉ ẩn, không xóa**: dữ liệu
-còn nguyên, bật lại lúc nào cũng được. Làm trước khi dùng thật từ 01/01/2027.
+còn nguyên, bật lại lúc nào cũng được. Làm trước khi dùng thật từ 01/01/2027. **Đã phát hành** 27/12/2026.
 
 **Đổi gì**
 - **Ẩn 8 mục:** Phiên bản, Đề nghị tài liệu, Phân phối & thu hồi, In tem QR, Khắc phục, Sản phẩm không phù hợp, Đánh giá nội bộ, Xem xét lãnh
