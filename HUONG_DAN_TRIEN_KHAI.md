@@ -162,6 +162,7 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 ## CẬP NHẬT LÊN BẢN 4.19 (1.0.0-d4.19, Phím Enter để xác nhận) — chỉ đổi app
 
 Trong hộp thoại (nhập PIN, xác nhận, ghi lý do, sửa cài đặt, người dùng…) nhấn **Enter** là bấm nút chính, không phải di chuột.
+**Đã phát hành** 27/12/2026.
 
 - **Ô lý do / ghi chú trên máy tính:** Enter = xác nhận, **Shift+Enter** = xuống dòng. Hộp thoại có nhiều ô dài thì Enter vẫn xuống dòng, **Ctrl+Enter** =
   xác nhận. Trên iPhone, phím xuống dòng dùng như cũ.
