@@ -1972,6 +1972,8 @@ html.bg-home .home-hero, html.bg-home .cs-hero { background-image: var(--bg-home
 .iss-g { padding: 6px 10px; background: #F6F8FA; font-size: 0.75rem; font-weight: 700; color: var(--graphite); }
 .modal .iss-list .iss-row { margin: 0; }
 .iss-row { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 8px 10px; border-top: 1px solid #EEF1F4; font-size: 0.875rem; cursor: pointer; }
+.iss-rev { display: block; }
+.iss-prog progress { width: 100%; height: 14px; accent-color: #2E8B57; }
 .iss-row input, .mod-row input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--navy); }
 .mod-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
 .mod-list .mod-row { margin: 0; }

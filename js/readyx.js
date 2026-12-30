@@ -40,6 +40,21 @@ export function canIssue(it, have, hasOpenVersion) {
   return have && it.status !== 'NA' && !hasOpenVersion && !it.current_version_id && (it.status !== 'ISSUED' || !!it.file_missing);
 }
 
+/** Ban hành lần mới được (giống itemIssueBlock_ 'next' của máy chủ): ● ban hành thẳng, có tệp trong Kho tệp mẫu, không có phiên bản đang soạn */
+export function canRenew(it, inKho, hasOpenVersion) {
+  return inKho && it.status === 'ISSUED' && !it.file_missing && !it.current_version_id && !hasOpenVersion;
+}
+
+/**
+ * Mẫu trong Kho đã đổi sau lần ban hành đang dùng → cần ban hành lần mới. uploadedAt: lúc tải tệp đang dùng của biểu; hadOld: biểu từng có
+ * tệp cũ đã bị thay. Tải lên cùng ngày ban hành thì chỉ chắc khi biểu chưa đổi gì từ lúc tải lên (đã ban hành lần mới là biểu đổi).
+ */
+export function needsRenew(it, uploadedAt, hadOld) {
+  const up = String(uploadedAt || ''), day = up.slice(0, 10), at = String(it.issued_at || '');
+  if (!hadOld || !day || !at) return false;
+  return day > at || (day === at && String(it.updated_at || '') < up);
+}
+
 /** Đếm: {total, have, missing, pct (0–100, một số lẻ), TPL, ME, CS, done, todo, donePct} */
 export function readySummary(rows) {
   const out = { total: rows.length, have: 0, missing: 0, pct: 0, TPL: 0, ME: 0, CS: 0, done: 0, todo: 0, donePct: 0 };

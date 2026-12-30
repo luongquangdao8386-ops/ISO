@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshServer, ownerClient, userClient, uuid, OWNER_PIN, setSetting } from '../helpers.mjs';
-import { hasForm, canIssue } from '../../js/readyx.js';
+import { hasForm, canIssue, canRenew, needsRenew } from '../../js/readyx.js';
 
 const NOW = '2026-12-28T09:00:00+07:00';
 const TODAY = '2026-12-28';
@@ -239,4 +239,20 @@ test('app và máy chủ cùng một luật: biểu nào ban hành thẳng đư�
     })));
   });
   assert.ok(n > 50);
+});
+
+/* ---------------- Ban hành lần mới hàng loạt (d4.20) ---------------- */
+
+test('cần ban hành lần mới: chỉ biểu ● ban hành thẳng, có tệp trong Kho, mẫu đã bị thay sau lần ban hành; cùng ngày thì so với lần đổi cuối', () => {
+  const it = { status: 'ISSUED', issued_at: '2026-12-28', updated_at: '2026-12-28T10:00:00+07:00', current_version_id: '', file_missing: false };
+  assert.equal(canRenew(it, true, false), true);
+  assert.equal(canRenew(it, false, false), false, 'không có tệp trong Kho (in từ app M&E / Checksheet)');
+  assert.equal(canRenew(it, true, true), false, 'đang có phiên bản soạn');
+  [{ status: 'DRAFTING' }, { status: 'NA' }, { file_missing: true }, { current_version_id: 'v' }].forEach((p) => assert.equal(canRenew({ ...it, ...p }, true, false), false, JSON.stringify(p)));
+  assert.equal(needsRenew(it, '2026-12-31T08:00:00+07:00', true), true);
+  assert.equal(needsRenew(it, '2026-12-31T08:00:00+07:00', false), false, 'chưa từng thay tệp: lần đầu có mẫu');
+  assert.equal(needsRenew(it, '2026-12-27T08:00:00+07:00', true), false, 'mẫu có trước lần ban hành');
+  assert.equal(needsRenew(it, '2026-12-28T15:00:00+07:00', true), true, 'thay mẫu cùng ngày, sau khi ban hành');
+  assert.equal(needsRenew({ ...it, updated_at: '2026-12-28T15:05:00+07:00' }, '2026-12-28T15:00:00+07:00', true), false, 'đã ban hành lần mới sau khi thay');
+  assert.equal(needsRenew(it, '', true), false);
 });

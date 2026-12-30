@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.19 (4.19 phím Enter để xác nhận; 4.18 app gọn, ban hành từ Kho tệp mẫu; 4.17 lịch ngày nghỉ; 4.16 video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
+# Hướng dẫn triển khai app ISO · 体系管理 — bản 1.0.0-d4.20 (4.20 ban hành lần mới nhiều biểu; 4.19 phím Enter để xác nhận; 4.18 app gọn, ban hành từ Kho tệp mẫu; 4.17 lịch ngày nghỉ; 4.16 video nền, ô đăng nhập gọn; 4.15 rà soát lỗi; 4.8 Đã làm / Chưa làm; 4.7 menu gọn; 4.6 tải riêng từng biểu; 4.5 Kiểm tra ISO; 4.4 ISO 14001, 45001, 50001)
 
 App ISO là app thứ ba cùng nền với M&E và Checksheet: máy chủ riêng (dự án Apps Script riêng, bảng tính riêng), người dùng và PIN
 riêng. Ba app dùng **chung một tài khoản Google** (đã chốt 06/11/2026). Cách làm giống hệt M&E, Checksheet: dán `Code.gs` vào Apps Script, triển khai web app, mở trang app
@@ -158,6 +158,27 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 - **Menu trái (máy tính)**: trước đi qua màn của nhóm nào là nhóm đó mở thêm, không tự gập → menu dài lại. Nay **chỉ một nhóm mở** — nhóm
   của màn đang xem; sang màn ở nhóm khác thì nhóm cũ tự gập; Trang chủ, Tài khoản gập hết; bấm tên nhóm để xem nhóm khác. Không nhớ trên máy.
 - Khắc phục, Sản phẩm không phù hợp, Đề nghị tài liệu: chưa có phiếu thì không hiện hàng nút "Tất cả 0" thừa.
+
+## CẬP NHẬT LÊN BẢN 4.20 (1.0.0-d4.20, Ban hành lần mới nhiều biểu) — chỉ đổi app
+
+Dùng khi thay cả bộ mẫu mà biểu đã ban hành rồi: không phải mở từng biểu để bấm Ban hành lần mới.
+
+- **Kho tệp mẫu** có thẻ "N biểu đã đổi mẫu sau lần ban hành" với nút **Ban hành lần mới (N)**. Thẻ hiện khi tệp mới đã thay tệp cũ sau ngày ban hành.
+- Chọn biểu (biểu đã đổi mẫu được tích sẵn), ngày ban hành, ghi nội dung thay đổi → PIN. App gửi **lần lượt từng biểu**, có thanh tiến độ và nút Dừng.
+  Mỗi biểu tăng một lần (01 → 02), hạn rà soát tính lại, **ngày bắt đầu tính hồ sơ giữ nguyên**.
+- Dừng hoặc mất mạng giữa chừng: biểu đã xong giữ nguyên, bấm lại làm nốt. Bấm lại không làm biểu nào tăng hai lần.
+- Ngày ban hành phải từ ngày tải mẫu mới lên trở đi.
+- Không còn biểu nào cần mà Kho đã từng thay tệp: nút nhỏ **Ban hành lần mới nhiều biểu** ở cuối trang, tự chọn biểu.
+
+**Phải làm:** đóng hẳn app rồi mở lại → **Tài khoản → Thông tin**: app ghi `1.0.0-d4.20`. Máy chủ từ `1.0.0-d4.18` trở lên thì **không cần dán lại
+Code.gs**.
+
+**Thay cả bộ mẫu, thứ tự làm:** điền tên công ty, ngày hiệu lực trong tệp → Kho tệp mẫu → tải tệp lên → **Ban hành lần mới (N)** → Excel: xuất danh mục,
+sửa tên, thêm mã mới, nhập lại → **Ban hành các biểu có mẫu** cho mã mới → biểu đã gộp: chi tiết biểu → **Đặt Không áp dụng (✕)** (nhập Excel không
+đổi được tình trạng, lần, ngày của biểu đã ban hành từ Kho).
+
+**Đã thử trên giả lập — không cần làm:** `tests/ui/renew.test.mjs` (4 test: 71 biểu, dừng, mất mạng, hết hạn PIN, người khác vừa đổi, iPhone, cấp 2),
+`tests/server/issue.test.mjs` (thêm 1 test).
 
 ## CẬP NHẬT LÊN BẢN 4.19 (1.0.0-d4.19, Phím Enter để xác nhận) — chỉ đổi app
 

@@ -12,7 +12,7 @@ import { isTouchMobile } from '../media.js';
 import { writeOnline, writeWithPin, writeFail, busy } from '../form.js';
 import { afterCommit } from '../app.js';
 import { navigate, refresh } from '../router.js';
-import { issueCard, wireIssueCard } from './issue.js';
+import { issueCard, wireIssueCard, renewCard, wireRenewCard } from './issue.js';
 
 const TPL_EXT = ['xlsx', 'xls', 'docx', 'doc', 'pdf'];
 const ACCEPT = '.xlsx,.xls,.docx,.doc,.pdf';
@@ -161,6 +161,7 @@ export async function renderTemplates(view, ctx) {
   const missing = all.filter((x) => !covered.has(x.item_id));
   const nSheets = sets.reduce((n, x) => n + x.rows.length, 0);
   const issue = await issueCard();
+  const renew = await renewCard();
 
   const sheetRow = (t, r, showFile = false) => `<li class="tpl-sheet${r.it ? '' : ' muted'}"><div class="tpl-main"><span class="code">${esc(r.s.n)}</span> ${paperTag(r.s)}${r.sub ? ` <span class="tag">${esc(biText('tpl.sub'))}</span>` : ''}${r.s.h ? ` <span class="tag">${esc(biText('tpl.hidden'))}</span>` : ''}
       ${r.it ? `<a class="tpl-it small" href="#/item/${encodeURIComponent(r.it.item_id)}">${r.sub ? `${esc(r.it.code)} · ` : ''}${esc(nameText(r.it))}</a>` : `<div class="muted small">${bi('tpl.no_item')}</div>`}${showFile ? `<div class="muted small">${esc(t.file_name)}</div>` : ''}</div>
@@ -203,13 +204,14 @@ export async function renderTemplates(view, ctx) {
       <p class="muted small">${bi('tpl.what')}${scope ? ' ' + scopeBi('tpl.scope', scope) : ''}</p>
       ${sets.length ? `<div class="search-row"><div class="field search">${ICON.search}<input id="tpl-q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${esc(biText('tpl.search_ph'))}" value="${esc(state.q)}"></div></div>
       <div class="cat-sum muted small">${bi('tpl.summary', { F: sets.length, S: nSheets, C: covered.size, T: all.length })}</div>` : ''}
-      ${words.length ? '' : issue}${body}${miss}${olds}</div>`);
+      ${words.length ? '' : renew.due + issue}${body}${miss}${olds}${old.length && !words.length ? renew.small : ''}</div>`);
     wire();
   };
   const wire = () => {
     wireSearch(view, '#tpl-q', (v) => { state.q = v; }, draw);
     wireTplButtons(view);
     wireIssueCard(view, () => refresh(view));
+    wireRenewCard(view, () => refresh(view));
     $$('[data-del]', view).forEach((b) => b.addEventListener('click', () => delTpl(b.dataset.del, view)));
     $$('[data-edit]', view).forEach((b) => b.addEventListener('click', () => editTpl(b.dataset.edit, view)));
   };
