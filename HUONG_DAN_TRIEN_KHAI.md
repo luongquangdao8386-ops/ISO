@@ -161,7 +161,7 @@ làm** → màn Nộp hồ sơ của biểu đó. **Nộp hồ sơ không bắt 
 
 ## CẬP NHẬT LÊN BẢN 4.20 (1.0.0-d4.20, Ban hành lần mới nhiều biểu) — chỉ đổi app
 
-Dùng khi thay cả bộ mẫu mà biểu đã ban hành rồi: không phải mở từng biểu để bấm Ban hành lần mới.
+Dùng khi thay cả bộ mẫu mà biểu đã ban hành rồi: không phải mở từng biểu để bấm Ban hành lần mới. **Đã phát hành** 30/12/2026.
 
 - **Kho tệp mẫu** có thẻ "N biểu đã đổi mẫu sau lần ban hành" với nút **Ban hành lần mới (N)**. Thẻ hiện khi tệp mới đã thay tệp cũ sau ngày ban hành.
 - Chọn biểu (biểu đã đổi mẫu được tích sẵn), ngày ban hành, ghi nội dung thay đổi → PIN. App gửi **lần lượt từng biểu**, có thanh tiến độ và nút Dừng.
